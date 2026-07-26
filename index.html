@@ -107,7 +107,40 @@
   }
   .btn.primary{background:var(--accent2);color:#04211a;border-color:var(--accent2);font-weight:700;}
   .btn.warn{background:var(--danger);color:#2a0505;border-color:var(--danger);font-weight:700;}
+  .btn.small{padding:6px 10px;font-size:11px;}
   .btn:disabled{opacity:.35;}
+
+  /* ---------- Camera setup-assist mode ---------- */
+  #setupAssistScreen{
+    display:none; position:fixed; inset:0; z-index:500; background:#000;
+    flex-direction:column; align-items:center; justify-content:center;
+  }
+  #setupAssistScreen.active{display:flex;}
+  #saStage{position:absolute; inset:0;}
+  #saVideo{
+    position:absolute; inset:0; width:100%; height:100%; object-fit:cover; background:#000;
+  }
+  #saGrid{position:absolute; inset:0; width:100%; height:100%; pointer-events:none;}
+  #saGrid line{stroke:rgba(255,255,255,0.55); stroke-width:0.3; vector-effect:non-scaling-stroke;}
+  #saCenterCell{fill:none; stroke:var(--accent); stroke-width:0.6; vector-effect:non-scaling-stroke;}
+  #saCenterV, #saCenterH{stroke:rgba(255,255,255,0.95); stroke-width:0.5; vector-effect:non-scaling-stroke;}
+  #saHint{
+    position:absolute; left:10px; right:10px; bottom:76px; z-index:2;
+    text-align:center; font-size:12px; color:var(--accent);
+    background:rgba(0,0,0,0.6); border-radius:9px; padding:8px 12px; line-height:1.6;
+  }
+  #saError{
+    position:absolute; left:10px; right:10px; top:50%; transform:translateY(-50%); z-index:2;
+    text-align:center; font-size:13px; color:var(--danger);
+    background:rgba(0,0,0,0.7); border-radius:9px; padding:12px; display:none;
+  }
+  #saError.show{display:block;}
+  #saButtons{
+    position:absolute; left:0; right:0; bottom:0; z-index:2;
+    display:flex; justify-content:center; gap:10px;
+    padding:12px 10px calc(12px + env(safe-area-inset-bottom));
+    background:linear-gradient(rgba(0,0,0,0), rgba(0,0,0,0.7));
+  }
   .iconBtn{
     background:var(--panel2);border:1px solid var(--line);color:var(--text);
     border-radius:9px;width:44px;height:44px;font-size:16px;display:flex;align-items:center;justify-content:center;
@@ -194,6 +227,8 @@
     <h1>DIVE ANALYZER</h1>
     <p>離台時の水平速度・落下速度・飛び出し角度・入水角度・飛距離・運動エネルギーなどを計測します。スロー撮影した動画を読み込んでください。<br>
     カメラは、スタート台先端から進行方向に1m離れた位置にレンズを置き、レンズの高さを台上端(既定75cm)に合わせ、対岸1m地点・同じ高さの光源が画角中央に来るように設置してください。</p>
+    <button class="btn" onclick="openSetupAssist()">📷 カメラ設置補助モード</button>
+    <p style="font-size:11px;max-width:420px;">※ 撮影前にスマホのカメラでリアルタイムに位置合わせをするモードです。実際のスロー撮影は、この後スマホ標準のカメラアプリで行ってください。</p>
     <input type="file" id="fileInput" accept="video/*" style="display:none">
     <button class="uploadBtn" onclick="document.getElementById('fileInput').click()">動画を選択</button>
     <div class="fieldRow">
@@ -272,6 +307,29 @@
 
   <!-- shared bottom control bars, swapped by JS -->
   <div class="ctrlBar" id="ctrlBar"></div>
+</div>
+
+<!-- Camera setup-assist mode: live viewfinder + framing grid.
+     This does NOT record anything — it's purely a positioning aid used before
+     switching to the phone's native slow-motion camera app to actually film. -->
+<div id="setupAssistScreen">
+  <div id="saStage">
+    <video id="saVideo" autoplay playsinline muted></video>
+    <svg id="saGrid" viewBox="0 0 100 100" preserveAspectRatio="none">
+      <line x1="33.333" y1="0" x2="33.333" y2="100"></line>
+      <line x1="66.667" y1="0" x2="66.667" y2="100"></line>
+      <line x1="0" y1="33.333" x2="100" y2="33.333"></line>
+      <line x1="0" y1="66.667" x2="100" y2="66.667"></line>
+      <rect id="saCenterCell" x="33.333" y="33.333" width="33.334" height="33.334"></rect>
+      <line id="saCenterV" x1="50" y1="0" x2="50" y2="100"></line>
+      <line id="saCenterH" x1="0" y1="50" x2="100" y2="50"></line>
+    </svg>
+  </div>
+  <div id="saHint">中央のマスにスタート台の先端が収まるように、高さ・水平・距離を調整してください。近すぎると画角の端で視差(歪み)が大きくなります。</div>
+  <div id="saError"></div>
+  <div id="saButtons">
+    <button class="btn primary" onclick="closeSetupAssist()">閉じる</button>
+  </div>
 </div>
 
 <video id="video" playsinline muted preload="auto"></video>
@@ -1564,6 +1622,51 @@ function renderResultScreen(){
     <div class="row"><span>撮影fps / 再生fps</span><b>${fps} / ${state.playbackFps}</b></div>
     <div class="row"><span>体重 / 台高さ</span><b>${mass}kg / ${blockHeight}m</b></div>
   `;
+}
+
+/* ============================================================
+   CAMERA SETUP-ASSIST MODE
+   Live viewfinder + rule-of-thirds grid, used BEFORE recording to help frame
+   the shot (distance / rough position). Does not record. Fully independent
+   of the main analysis flow / state object above.
+============================================================ */
+const saState = {
+  stream: null,
+};
+
+async function openSetupAssist(){
+  const screenEl = document.getElementById('setupAssistScreen');
+  const errEl = document.getElementById('saError');
+  errEl.classList.remove('show'); errEl.textContent = '';
+  screenEl.classList.add('active');
+
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    errEl.textContent = 'このブラウザはカメラ映像の取得に対応していません。';
+    errEl.classList.add('show');
+    return;
+  }
+  try{
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' } },
+      audio: false
+    });
+    saState.stream = stream;
+    const v = document.getElementById('saVideo');
+    v.srcObject = stream;
+  }catch(e){
+    errEl.textContent = 'カメラを起動できませんでした（権限が許可されているか確認してください）。';
+    errEl.classList.add('show');
+  }
+}
+
+function closeSetupAssist(){
+  document.getElementById('setupAssistScreen').classList.remove('active');
+  if(saState.stream){
+    saState.stream.getTracks().forEach(t=>t.stop());
+    saState.stream = null;
+  }
+  const v = document.getElementById('saVideo');
+  v.srcObject = null;
 }
 
 /* ============================================================
