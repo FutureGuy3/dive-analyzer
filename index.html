@@ -1,0 +1,1575 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=6, minimum-scale=1">
+<title>DIVE ANALYZER by HWTECH</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#0b0f0e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="DIVE ANALYZER">
+<style>
+  :root{
+    --bg:#0b0f0e;
+    --panel:#121816;
+    --panel2:#1a2220;
+    --line:#26332f;
+    --accent:#ffd23f;      /* start-block yellow */
+    --accent2:#3ddc97;     /* pool lane green-ish */
+    --danger:#ff5a5a;
+    --text:#eef2f0;
+    --sub:#8fa39c;
+    --mono: 'SF Mono','Consolas',monospace;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{
+    margin:0;padding:0;width:100%;height:100%;
+    background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;
+    overscroll-behavior:none;
+    touch-action:pinch-zoom;
+    user-select:none;
+  }
+  #app{position:fixed;inset:0;display:flex;flex-direction:column;}
+
+  /* ---------- Rotate notice ---------- */
+  #rotateNotice{display:none;}
+
+  /* ---------- Top bar ---------- */
+  #topbar{
+    display:flex;align-items:center;justify-content:space-between;
+    padding:6px 10px;background:var(--panel);border-bottom:1px solid var(--line);
+    flex:0 0 auto;
+  }
+  #topbar .title{font-size:12px;letter-spacing:.08em;color:var(--sub);font-family:var(--mono);}
+  #topbar .stepBadge{
+    font-size:11px;padding:3px 9px;border-radius:20px;background:var(--panel2);
+    color:var(--accent2);border:1px solid var(--line);font-family:var(--mono);
+  }
+  #backBtn{
+    background:none;border:none;color:var(--sub);font-size:13px;padding:4px 8px;
+  }
+
+  /* ---------- Main stage ---------- */
+  #stage{
+    flex:1 1 auto;position:relative;overflow:hidden;background:#000;
+    display:flex;align-items:center;justify-content:center;min-height:0;
+  }
+  #viewport{position:relative;}
+  canvas{display:block;touch-action:pinch-zoom;}
+  #video{
+    position:fixed; top:0; left:0; width:2px; height:2px;
+    opacity:0.01; pointer-events:none; z-index:-1;
+  }
+  #baseCanvas{position:absolute;left:0;top:0;background:#000;}
+  #overlayCanvas{position:absolute;left:0;top:0;background:transparent;}
+
+  /* ---------- Screens ---------- */
+  .screen{display:none;flex:1;min-height:0;flex-direction:column;}
+  .screen.active{display:flex;}
+
+  /* Upload screen */
+  #screen-upload{align-items:center;justify-content:flex-start;gap:16px;padding:40px 24px 24px;text-align:center;overflow-y:auto;}
+  #screen-upload h1{font-size:20px;margin:0;font-weight:700;letter-spacing:.02em;}
+  #screen-upload p{color:var(--sub);font-size:13px;margin:0;max-width:420px;line-height:1.7;}
+  .uploadBtn{
+    background:var(--accent);color:#20200a;border:none;border-radius:10px;
+    padding:14px 28px;font-size:15px;font-weight:700;
+  }
+  .fieldRow{display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;}
+  .fieldRow label{font-size:12px;color:var(--sub);}
+  select,input[type=number]{
+    background:var(--panel2);color:var(--text);border:1px solid var(--line);
+    border-radius:8px;padding:8px 10px;font-size:14px;font-family:var(--mono);
+  }
+  .segBtns{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;}
+  .segBtns button{
+    background:var(--panel2);color:var(--sub);border:none;padding:8px 14px;font-size:13px;
+  }
+  .segBtns button.active{background:var(--accent2);color:#04211a;font-weight:700;}
+
+  /* Bottom control bars (shared) */
+  .ctrlBar{
+    flex:0 0 auto;background:var(--panel);border-top:1px solid var(--line);
+    padding:8px 10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  }
+  .ctrlBar .grow{flex:1;}
+  .ctrlBar.collapsed{padding:0;min-height:0;border-top:none;}
+  .btn{
+    background:var(--panel2);color:var(--text);border:1px solid var(--line);
+    border-radius:9px;padding:9px 12px;font-size:13px;white-space:nowrap;
+  }
+  .btn.primary{background:var(--accent2);color:#04211a;border-color:var(--accent2);font-weight:700;}
+  .btn.warn{background:var(--danger);color:#2a0505;border-color:var(--danger);font-weight:700;}
+  .btn:disabled{opacity:.35;}
+  .iconBtn{
+    background:var(--panel2);border:1px solid var(--line);color:var(--text);
+    border-radius:9px;width:44px;height:44px;font-size:16px;display:flex;align-items:center;justify-content:center;
+  }
+  .frameLabel{
+    font-family:var(--mono);font-size:12px;color:var(--accent2);min-width:110px;text-align:center;
+  }
+  .sliderRow{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--sub);flex:1;min-width:140px;}
+  .sliderRow input[type=range]{flex:1;}
+  .sliderRow .val{width:44px;text-align:right;font-family:var(--mono);color:var(--text);}
+
+  .hint{
+    position:absolute;top:8px;left:0;right:0;text-align:center;
+    font-size:12px;color:var(--accent);background:rgba(0,0,0,.55);
+    padding:5px 10px;pointer-events:none;font-weight:600;
+  }
+
+  #screen-result{overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 0;}
+  #resultCard{
+    margin:8px auto;background:var(--panel2);border:1px solid var(--line);border-radius:16px;
+    padding:22px 26px;text-align:center;min-width:260px;max-width:480px;
+  }
+  #resultCard .big{font-size:40px;font-weight:800;color:var(--accent2);font-family:var(--mono);}
+  #resultCard .unit{font-size:14px;color:var(--sub);}
+  #resultCard .row{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:var(--sub);margin-top:6px;font-family:var(--mono);text-align:left;}
+  #resultCard .row b{color:var(--text);text-align:right;white-space:nowrap;}
+
+  #calibNextRow{
+    flex:0 0 auto; display:flex; justify-content:center; padding:8px 14px;
+    background:var(--panel); border-bottom:1px solid var(--line);
+  }
+  #calibAdjustPanel{
+    flex:1 1 auto; overflow-y:auto; padding:6px 14px; display:flex; flex-direction:column;
+    justify-content:center; gap:2px; min-height:0;
+  }
+  .adjRow{display:flex;align-items:center;gap:14px;padding:7px 0;border-bottom:1px solid var(--line);}
+  .adjRow:last-child{border-bottom:none;}
+  .adjRow .adjLabel{width:44px;font-size:13px;color:var(--sub);flex:0 0 auto;}
+  .adjRow .adjVal{font-family:var(--mono);min-width:64px;text-align:center;color:var(--accent2);font-size:14px;flex:0 0 auto;}
+  .adjRow .grow{flex:1;}
+  .adjRow .iconBtn{width:48px;height:40px;font-size:20px;font-weight:700;}
+
+  #overlayButtons{position:absolute;inset:0;pointer-events:none;}
+  .ovGroup{
+    position:absolute; display:flex; gap:8px; align-items:center;
+    pointer-events:auto;
+  }
+  .ovBtn{
+    background:rgba(18,24,22,0.5); color:var(--text);
+    border:1px solid rgba(255,255,255,0.22); border-radius:9px;
+    padding:8px 12px; font-size:13px; backdrop-filter:blur(2px);
+    white-space:nowrap;
+  }
+  .ovBtn.small{padding:5px 10px; font-size:12px;}
+  .ovBtn.xs{padding:4px 6px; font-size:10px; border-radius:7px;}
+  .ovBtn.primary{background:rgba(61,220,151,0.55); border-color:rgba(61,220,151,0.7); color:#04211a; font-weight:700;}
+  .ovIconBtn{
+    background:rgba(18,24,22,0.5); color:var(--text);
+    border:1px solid rgba(255,255,255,0.22); border-radius:9px;
+    width:42px;height:42px; font-size:16px; display:flex;align-items:center;justify-content:center;
+    white-space:nowrap;
+  }
+  .ovIconBtn.small{width:34px;height:26px;font-size:13px;}
+  .ovVStack{display:flex;flex-direction:column;gap:4px;margin-bottom:4px;}
+  .ovCol{display:flex;flex-direction:column;align-items:center;gap:4px;}
+</style>
+</head>
+<body>
+
+<div id="rotateNotice">
+  <div class="icon">📱↻</div>
+  <div>スマホを横向きにしてください</div>
+</div>
+
+<div id="app">
+  <div id="topbar">
+    <button id="backBtn" onclick="goBack()">◀ 戻る</button>
+    <div class="title">DIVE ANALYZER</div>
+    <div class="stepBadge" id="stepBadge">1 / 7 動画読み込み</div>
+  </div>
+
+  <!-- SCREEN 0: upload -->
+  <div class="screen active" id="screen-upload">
+    <h1>DIVE ANALYZER</h1>
+    <p>離台時の水平速度・落下速度・飛び出し角度・入水角度・飛距離・運動エネルギーなどを計測します。スロー撮影した動画を読み込んでください。<br>
+    カメラは、スタート台先端から進行方向に1m離れた位置にレンズを置き、レンズの高さを台上端(既定75cm)に合わせ、対岸1m地点・同じ高さの光源が画角中央に来るように設置してください。</p>
+    <input type="file" id="fileInput" accept="video/*" style="display:none">
+    <button class="uploadBtn" onclick="document.getElementById('fileInput').click()">動画を選択</button>
+    <div class="fieldRow">
+      <label>撮影フレームレート(fps)</label>
+      <select id="fpsInput">
+        <option value="960">960</option>
+        <option value="480" selected>480</option>
+        <option value="240">240</option>
+        <option value="120">120</option>
+      </select>
+    </div>
+    <div class="fieldRow">
+      <label>動画ファイルの再生fps</label>
+      <select id="playbackFpsInput">
+        <option value="24">24</option>
+        <option value="25">25</option>
+        <option value="30" selected>30</option>
+        <option value="50">50</option>
+        <option value="60">60</option>
+      </select>
+    </div>
+    <p style="font-size:11px;max-width:420px;">※ スロー撮影した動画ファイル自体は、撮影fpsとは別に一定の再生fps(多くの端末で30fps)で書き出されます。コマ送りの精度に関わるので、動画の実際の再生fpsが分かる場合は正しく選択してください(不明な場合は30のままでOKです)。</p>
+    <div class="fieldRow">
+      <label>スタート方向</label>
+      <div class="segBtns">
+        <button id="dirLeft" class="active" onclick="setDirection('left')">左→右</button>
+        <button id="dirRight" onclick="setDirection('right')">右→左</button>
+      </div>
+    </div>
+    <div class="fieldRow">
+      <label>スタート台上端の高さ(m)</label>
+      <input type="number" id="blockHeightInput" value="0.75" min="0.3" max="1.2" step="0.01" style="width:80px">
+    </div>
+    <div class="fieldRow">
+      <label>泳者の体重(kg)</label>
+      <input type="number" id="massInput" value="60" min="20" max="150" step="0.5" style="width:80px">
+    </div>
+  </div>
+
+  <!-- SCREEN 1: calibration (rotate/offset + centerline check) -->
+  <div class="screen" id="screen-calib">
+    <div id="stage-calib" class="stageHolder"></div>
+    <div id="calibNextRow"></div>
+    <div id="calibAdjustPanel"></div>
+  </div>
+
+  <!-- SCREEN 2: departure frame finder -->
+  <div class="screen" id="screen-departure">
+    <div id="stage-departure" class="stageHolder"></div>
+  </div>
+
+  <!-- SCREEN 3: mark points (marker / block edge) -->
+  <div class="screen" id="screen-markpoints">
+    <div id="stage-markpoints" class="stageHolder"></div>
+  </div>
+
+  <!-- SCREEN 4: tracking to 1m crossing (horizontal) -->
+  <div class="screen" id="screen-tracking">
+    <div id="stage-tracking" class="stageHolder"></div>
+  </div>
+
+  <!-- SCREEN 5: tracking to 75cm crossing (vertical) -->
+  <div class="screen" id="screen-cross75">
+    <div id="stage-cross75" class="stageHolder"></div>
+  </div>
+
+  <!-- SCREEN 6: water entry frame -->
+  <div class="screen" id="screen-waterentry">
+    <div id="stage-waterentry" class="stageHolder"></div>
+  </div>
+
+  <!-- SCREEN 7: result -->
+  <div class="screen" id="screen-result">
+    <div id="resultCard"></div>
+  </div>
+
+  <!-- shared bottom control bars, swapped by JS -->
+  <div class="ctrlBar" id="ctrlBar"></div>
+</div>
+
+<video id="video" playsinline muted preload="auto"></video>
+
+<script>
+/* ============================================================
+   STATE
+============================================================ */
+const state = {
+  fps: 480,          // capture fps (used for real-world time calc)
+  playbackFps: 30,   // actual file playback fps (used for frame seeking granularity)
+  direction: 'left', // 'left' = swimmer moves left->right (block on left)
+  video: document.getElementById('video'),
+  frameCount: 0,
+  duration: 0,
+  currentFrame: 0,
+  transform: { angle:0, dx:0, dy:0 }, // calibration adjustment of image
+  dpr: 1,
+  vw:0, vh:0,           // natural video size
+  canvasW:0, canvasH:0, // display size
+  departureFrame: null,
+  markerPt: null,   // {x,y} in canvas space at departure frame (marker mark)
+  edgePt: null,     // {x,y} in canvas space at departure frame (block front-center)
+  boxA: null, boxB: null, // current box corners on the tracking screen (persist across frame steps)
+  isPlaying: false,
+  cross1mFrame: null,  // frame where the (wall-referenced) marker position crosses the 1m vertical line
+  cross75Frame: null,  // frame where the marker crosses below the 75cm horizontal line
+  waterFrame: null,    // frame where the marker touches the water surface
+  waterGuideDy: null,  // vertical offset (px, from center) of the manually-adjustable water-surface guide line
+  markStage: 0, // 0 = need marker pt, 1 = need edge pt, 2 = both set (adjust mode)
+  adjustTarget: 'marker', // which point is being fine-tuned in markpoints screen
+  frameCache: new Map(), // frameIndex -> ImageData (grayscale) cache for tracking search, optional
+};
+
+const G = 9.8; // gravitational acceleration m/s^2
+const LINE_DIST_M = 1.0; // horizontal reference distance (block edge -> center vertical line)
+
+// スタート台上端の高さ(m)。入力欄の値を都度読む(未入力/不正時は0.75m既定)
+function blockHeightM(){
+  const v = parseFloat(document.getElementById('blockHeightInput').value);
+  return (isFinite(v) && v>0) ? v : 0.75;
+}
+// 表示用: 台上端の高さをcm単位の整数文字列で返す（例: "75", "50"）
+function blockHeightCmStr(){
+  return String(Math.round(blockHeightM()*100));
+}
+
+const screens = ['upload','calib','departure','markpoints','tracking','cross75','waterentry','result'];
+let screenIdx = 0;
+function getStepLabels(){
+  const cm = blockHeightCmStr();
+  return [
+    '1 / 7 動画読み込み',
+    '2 / 7 カメラ設置の確認',
+    '3 / 7 離台フレームの確定',
+    '4 / 7 マーカーと台端の指定',
+    '5 / 7 1m通過フレームの確定',
+    '6 / 7 '+cm+'cm通過フレームの確定',
+    '7 / 7 着水フレームの確定',
+    '結果'
+  ];
+}
+
+function showScreen(name){
+  if(state.isPlaying) pausePlayback();
+  screenIdx = screens.indexOf(name);
+  screens.forEach(s=>{
+    document.getElementById('screen-'+s).classList.toggle('active', s===name);
+  });
+  document.getElementById('stepBadge').textContent = getStepLabels()[screenIdx];
+  document.getElementById('backBtn').style.visibility = (screenIdx===0)?'hidden':'visible';
+  renderCtrlBar();
+  if(baseCanvas){ recomputeCanvasSize(); }
+  renderStage();
+  refreshOverlayButtons(name);
+}
+
+function goBack(){
+  if(screenIdx>0) showScreen(screens[screenIdx-1]);
+}
+
+function setDirection(d){
+  state.direction = d;
+  document.getElementById('dirLeft').classList.toggle('active', d==='left');
+  document.getElementById('dirRight').classList.toggle('active', d==='right');
+}
+
+/* ============================================================
+   FILE LOAD
+============================================================ */
+document.getElementById('fileInput').addEventListener('change', e=>{
+  const f = e.target.files[0];
+  if(!f) return;
+  const url = URL.createObjectURL(f);
+  state.video.src = url;
+  state.video.onloadedmetadata = ()=>{
+    state.fps = parseFloat(document.getElementById('fpsInput').value) || 480;
+    state.playbackFps = parseFloat(document.getElementById('playbackFpsInput').value) || 30;
+    state.vw = state.video.videoWidth;
+    state.vh = state.video.videoHeight;
+    state.duration = state.video.duration;
+    state.frameCount = Math.floor(state.duration * state.playbackFps);
+    state.currentFrame = 0;
+    buildStageCanvases();
+    const startAfterDecode = ()=> seekToFrame(0, ()=>showScreen('calib'));
+    const p = state.video.play();
+    if(p && typeof p.then === 'function'){
+      p.then(()=>{ state.video.pause(); startAfterDecode(); })
+       .catch(()=>{ startAfterDecode(); });
+    } else {
+      startAfterDecode();
+    }
+  };
+});
+document.getElementById('fpsInput').addEventListener('change', e=>{
+  state.fps = parseFloat(e.target.value) || 480;
+});
+document.getElementById('playbackFpsInput').addEventListener('change', e=>{
+  state.playbackFps = parseFloat(e.target.value) || 30;
+});
+
+/* ============================================================
+   CANVAS / STAGE SETUP  (one base+overlay canvas pair, reused across screens by re-parenting)
+============================================================ */
+let baseCanvas, overlayCanvas, baseCtx, overlayCtx, viewportEl, overlayButtonsEl;
+
+function buildStageCanvases(){
+  viewportEl = document.createElement('div');
+  viewportEl.id = 'viewport';
+  viewportEl.style.position = 'relative';
+  baseCanvas = document.createElement('canvas');
+  baseCanvas.id = 'baseCanvas';
+  overlayCanvas = document.createElement('canvas');
+  overlayCanvas.id = 'overlayCanvas';
+  overlayButtonsEl = document.createElement('div');
+  overlayButtonsEl.id = 'overlayButtons';
+  viewportEl.appendChild(baseCanvas);
+  viewportEl.appendChild(overlayCanvas);
+  viewportEl.appendChild(overlayButtonsEl);
+  baseCtx = baseCanvas.getContext('2d', {willReadFrequently:true});
+  overlayCtx = overlayCanvas.getContext('2d');
+
+  recomputeCanvasSize();
+  attachPointerHandlers();
+
+  window.addEventListener('resize', onViewportResize);
+  window.addEventListener('orientationchange', onViewportResize);
+}
+
+function recomputeCanvasSize(){
+  // size (in CSS px) to fit currently available stage area, preserving aspect ratio of video
+  const topbarH = document.getElementById('topbar').offsetHeight || 40;
+  const ctrlbarH = document.getElementById('ctrlBar').offsetHeight || 60;
+  const stageW = window.innerWidth;
+  const stageH = Math.max(120, window.innerHeight - topbarH - ctrlbarH);
+  let w = stageW, h = w * (state.vh/state.vw);
+  if(h > stageH){ h = stageH; w = h * (state.vw/state.vh); }
+  state.canvasW = Math.round(w);
+  state.canvasH = Math.round(h);
+  viewportEl.style.width = state.canvasW+'px';
+  viewportEl.style.height = state.canvasH+'px';
+
+  // internal bitmap resolution: scale up for device pixel ratio (sharper on retina/high-DPI
+  // screens, and gives real detail to reveal when the user pinch-zooms in), capped to the
+  // video's native resolution since going beyond that has no benefit.
+  const targetDpr = Math.min(window.devicePixelRatio || 1, 3);
+  let bufW = Math.round(state.canvasW * targetDpr);
+  let bufH = Math.round(state.canvasH * targetDpr);
+  if(bufW > state.vw){
+    const s = state.vw / bufW;
+    bufW = Math.round(bufW * s);
+    bufH = Math.round(bufH * s);
+  }
+  state.dpr = bufW / state.canvasW;
+
+  [baseCanvas, overlayCanvas].forEach(c=>{
+    c.width = bufW; c.height = bufH;
+    c.style.width = state.canvasW+'px'; c.style.height = state.canvasH+'px';
+  });
+  baseCtx.setTransform(state.dpr,0,0,state.dpr,0,0);
+  overlayCtx.setTransform(state.dpr,0,0,state.dpr,0,0);
+}
+
+let resizeDebounce=null;
+function onViewportResize(){
+  clearTimeout(resizeDebounce);
+  resizeDebounce = setTimeout(()=>{
+    recomputeCanvasSize();
+    drawBaseFrame();
+    renderStage();
+  }, 150);
+}
+
+function mountViewportInto(containerId, compact){
+  const holder = document.getElementById(containerId);
+  holder.style.flex = compact ? '0 0 auto' : '1';
+  holder.style.display = 'flex';
+  holder.style.alignItems = 'center';
+  holder.style.justifyContent = 'center';
+  holder.style.position='relative';
+  holder.style.minHeight='0';
+  holder.style.overflow='hidden';
+  if(viewportEl.parentElement !== holder){
+    holder.innerHTML='';
+    holder.appendChild(viewportEl);
+  }
+}
+
+/* ============================================================
+   FRAME SEEK / DRAW
+============================================================ */
+function seekToFrame(idx, cb){
+  idx = Math.max(0, Math.min(state.frameCount-1, idx));
+  state.currentFrame = idx;
+  const t = idx / state.playbackFps;
+  const onSeeked = ()=>{
+    state.video.removeEventListener('seeked', onSeeked);
+    drawBaseFrame();
+    if(cb) cb();
+  };
+  state.video.addEventListener('seeked', onSeeked);
+  try{ state.video.currentTime = Math.min(t, state.duration-0.001); }
+  catch(e){ drawBaseFrame(); if(cb) cb(); }
+}
+
+function drawBaseFrame(){
+  const {angle, dx, dy} = state.transform;
+  baseCtx.save();
+  baseCtx.clearRect(0,0,state.canvasW,state.canvasH);
+  baseCtx.translate(state.canvasW/2 + dx, state.canvasH/2 + dy);
+  baseCtx.rotate(angle * Math.PI/180);
+  baseCtx.drawImage(
+    state.video,
+    -state.canvasW/2, -state.canvasH/2, state.canvasW, state.canvasH
+  );
+  baseCtx.restore();
+}
+
+function clearOverlay(){ overlayCtx.clearRect(0,0,state.canvasW,state.canvasH); }
+
+function drawCenterLine(){
+  overlayCtx.save();
+  overlayCtx.strokeStyle = 'rgba(255,255,255,0.9)';
+  overlayCtx.lineWidth = 1/state.dpr;
+  overlayCtx.beginPath();
+  overlayCtx.moveTo(state.canvasW/2, 0);
+  overlayCtx.lineTo(state.canvasW/2, state.canvasH);
+  overlayCtx.stroke();
+  overlayCtx.restore();
+}
+
+// horizontal reference line = 75cm height (invariant to depth, per the new camera setup)
+function drawCenterLineH(emph){
+  overlayCtx.save();
+  overlayCtx.strokeStyle = emph ? 'rgba(255,210,63,0.5)' : 'rgba(255,255,255,0.5)';
+  overlayCtx.lineWidth = (emph?2:1)/state.dpr;
+  overlayCtx.beginPath();
+  overlayCtx.moveTo(0, state.canvasH/2);
+  overlayCtx.lineTo(state.canvasW, state.canvasH/2);
+  overlayCtx.stroke();
+  overlayCtx.restore();
+}
+
+// approximate default vertical offset (px) for the water-surface guide line on the
+// water-entry screen: assumes the same local px/m scale as the horizontal 1m
+// calibration (isotropic approximation), placed `blockHeight` meters below the
+// 75cm reference line. This is only a starting point — the user fine-tunes it
+// with the on-screen ▲▼ buttons to match the actual water surface in the shot.
+function waterLineDefaultOffsetPx(){
+  if(!state.edgePt || !state.canvasW) return 0;
+  const centerX = state.canvasW/2;
+  const distEdgeToCenter = Math.abs(state.edgePt.x - centerX);
+  if(distEdgeToCenter<=0) return 0;
+  const blockHeight = blockHeightM();
+  const scalePxPerM = distEdgeToCenter / LINE_DIST_M;
+  return blockHeight * scalePxPerM;
+}
+
+// light-blue guide line marking the (manually adjustable) water surface, on the water-entry screen
+function drawWaterGuideLine(){
+  const y = state.canvasH/2 + state.waterGuideDy;
+  overlayCtx.save();
+  overlayCtx.strokeStyle = 'rgba(80,210,255,0.85)';
+  overlayCtx.lineWidth = 2/state.dpr;
+  overlayCtx.beginPath();
+  overlayCtx.moveTo(0, y);
+  overlayCtx.lineTo(state.canvasW, y);
+  overlayCtx.stroke();
+  overlayCtx.restore();
+}
+
+function drawFrameCounter(){
+  overlayCtx.save();
+  overlayCtx.font = '12px monospace';
+  overlayCtx.fillStyle = 'rgba(255,255,255,0.85)';
+  overlayCtx.fillText('frame '+state.currentFrame+' / '+ (state.frameCount-1) + (state.isPlaying?'  ▶ 再生中':''), 8, 16);
+  overlayCtx.restore();
+}
+
+// draws a single bare number, large + high-contrast, centered horizontally at
+// (state.canvasW/2, y), with a dark backdrop box so it stays legible over any
+// video content. Used for live "if-confirmed-now" numeric previews.
+function drawCenterNumber(text, y, color){
+  overlayCtx.save();
+  overlayCtx.font = 'bold 10px monospace';
+  overlayCtx.textAlign = 'center';
+  overlayCtx.textBaseline = 'alphabetic';
+  const w = overlayCtx.measureText(text).width;
+  const padX = 6, padTop = 10, padBottom = 4;
+  overlayCtx.fillStyle = 'rgba(0,0,0,0.55)';
+  overlayCtx.fillRect(state.canvasW/2 - w/2 - padX, y - padTop, w + padX*2, padTop + padBottom);
+  overlayCtx.fillStyle = color;
+  overlayCtx.fillText(text, state.canvasW/2, y);
+  overlayCtx.restore();
+}
+
+// draws two bare numbers side-by-side (main + a smaller parenthesized reference
+// value), centered as a pair at (state.canvasW/2, y), sharing one backdrop box.
+function drawCenterNumberPair(mainText, mainColor, refText, refColor, y){
+  overlayCtx.save();
+  overlayCtx.textAlign = 'left';
+  overlayCtx.textBaseline = 'alphabetic';
+  overlayCtx.font = 'bold 13px monospace';
+  const mainW = overlayCtx.measureText(mainText).width;
+  overlayCtx.font = '9px monospace';
+  const refW = refText ? overlayCtx.measureText(refText).width : 0;
+  const gap = refText ? 4 : 0;
+  const totalW = mainW + gap + refW;
+  const startX = state.canvasW/2 - totalW/2;
+  const padX = 7, padTop = 12, padBottom = 5;
+  overlayCtx.fillStyle = 'rgba(0,0,0,0.55)';
+  overlayCtx.fillRect(startX - padX, y - padTop, totalW + padX*2, padTop + padBottom);
+  overlayCtx.font = 'bold 13px monospace';
+  overlayCtx.fillStyle = mainColor;
+  overlayCtx.fillText(mainText, startX, y);
+  if(refText){
+    overlayCtx.font = '9px monospace';
+    overlayCtx.fillStyle = refColor;
+    overlayCtx.fillText(refText, startX + mainW + gap, y);
+  }
+  overlayCtx.restore();
+}
+
+/* ============================================================
+   PLAY / PAUSE (tap-to-preview on departure & tracking screens)
+============================================================ */
+function togglePlayPause(){
+  if(state.video.paused){
+    state.video.play().catch(()=>{});
+    state.isPlaying = true;
+    requestAnimationFrame(playbackLoop);
+  } else {
+    pausePlayback();
+  }
+}
+function pausePlayback(){
+  state.video.pause();
+  state.isPlaying = false;
+  state.currentFrame = Math.round(state.video.currentTime * state.playbackFps);
+  renderStage();
+}
+function playbackLoop(){
+  if(!state.isPlaying) return;
+  if(state.video.ended){ pausePlayback(); return; }
+  state.currentFrame = Math.round(state.video.currentTime * state.playbackFps);
+  renderStage();
+  requestAnimationFrame(playbackLoop);
+}
+
+/* ============================================================
+   ON-VIDEO OVERLAY BUTTONS (calib, departure, markpoints, tracking, ...)
+============================================================ */
+function refreshOverlayButtons(screenName){
+  if(!overlayButtonsEl) return;
+  overlayButtonsEl.innerHTML = '';
+  if(screenName==='calib') buildCalibOverlayButtons();
+  else if(screenName==='departure') buildDepartureOverlayButtons();
+  else if(screenName==='markpoints') buildMarkpointsOverlayButtons();
+  else if(screenName==='tracking') buildTrackingOverlayButtons();
+  else if(screenName==='cross75') buildCross75OverlayButtons();
+  else if(screenName==='waterentry') buildWaterEntryOverlayButtons();
+}
+
+function ovIconBtn(label, small){
+  const b = document.createElement('button');
+  b.className='ovIconBtn'+(small?' small':''); b.textContent=label;
+  return b;
+}
+function ovBtn(label, primary, sizeClass){
+  const b = document.createElement('button');
+  let cls = 'ovBtn';
+  if(primary) cls += ' primary';
+  if(sizeClass === 'xs') cls += ' xs';
+  else if(sizeClass) cls += ' small';
+  b.className = cls;
+  b.textContent = label;
+  return b;
+}
+
+/* ---- calibration: on-video duplicates of the angle / left-right / up-down
+   adjustment buttons. Icon-only — no numeric readout on the image itself;
+   the existing panel below the video (buildCalibAdjustPanel) still shows
+   the numbers and is left completely unchanged. Both sets of buttons drive
+   the same shared adjustCalibTransform() so they always stay in sync. ---- */
+const CALIB_SPECS = [
+  {key:'angle', label:'角度', step:0.1, min:-15, max:15, decimals:1, unit:'°'},
+  {key:'dx',    label:'左右', step:1,   min:-300, max:300, decimals:0, unit:'px'},
+  {key:'dy',    label:'上下', step:1,   min:-300, max:300, decimals:0, unit:'px'},
+];
+
+function adjustCalibTransform(key, delta){
+  const spec = CALIB_SPECS.find(s=>s.key===key);
+  let v = state.transform[key] + delta;
+  v = Math.max(spec.min, Math.min(spec.max, v));
+  state.transform[key] = v;
+  drawBaseFrame();
+  clearOverlay(); drawCalibGuidelines(); drawFrameCounter();
+  const valEl = document.querySelector('#calibAdjustPanel .adjVal[data-key="'+key+'"]');
+  if(valEl) valEl.textContent = v.toFixed(spec.decimals) + spec.unit;
+}
+
+function buildCalibOverlayButtons(){
+  // 角度(回転): 画像中央上部、上端から1/4の範囲内
+  const angleGroup = document.createElement('div');
+  angleGroup.className = 'ovGroup';
+  angleGroup.style.top = '8%'; angleGroup.style.left = '50%'; angleGroup.style.transform = 'translateX(-50%)';
+  const rotL = ovIconBtn('↺', true); const rotR = ovIconBtn('↻', true);
+  bindAdjustButton(rotL, ()=>adjustCalibTransform('angle', -0.1));
+  bindAdjustButton(rotR, ()=>adjustCalibTransform('angle', 0.1));
+  angleGroup.appendChild(rotL); angleGroup.appendChild(rotR);
+  overlayButtonsEl.appendChild(angleGroup);
+
+  // 左右: 角度ボタンの少し下、中央の水平線より上
+  const dxGroup = document.createElement('div');
+  dxGroup.className = 'ovGroup';
+  dxGroup.style.top = '22%'; dxGroup.style.left = '50%'; dxGroup.style.transform = 'translateX(-50%)';
+  const dxMinus = ovIconBtn('◀', true); const dxPlus = ovIconBtn('▶', true);
+  bindAdjustButton(dxMinus, ()=>adjustCalibTransform('dx', -1));
+  bindAdjustButton(dxPlus, ()=>adjustCalibTransform('dx', 1));
+  dxGroup.appendChild(dxMinus); dxGroup.appendChild(dxPlus);
+  overlayButtonsEl.appendChild(dxGroup);
+
+  // 上下: 中央の垂直線のそば(左スタートなら右側、右スタートなら左側)
+  const dyGroup = document.createElement('div');
+  dyGroup.className = 'ovGroup';
+  dyGroup.style.top = '50%'; dyGroup.style.transform = 'translateY(-50%)';
+  dyGroup.style.flexDirection = 'column';
+  if(state.direction==='left'){ dyGroup.style.left = '56%'; }
+  else { dyGroup.style.right = '56%'; }
+  const dyUp = ovIconBtn('▲', true); const dyDown = ovIconBtn('▼', true);
+  bindAdjustButton(dyUp, ()=>adjustCalibTransform('dy', -1));
+  bindAdjustButton(dyDown, ()=>adjustCalibTransform('dy', 1));
+  dyGroup.appendChild(dyUp); dyGroup.appendChild(dyDown);
+  overlayButtonsEl.appendChild(dyGroup);
+}
+
+function buildDepartureOverlayButtons(){
+  // frame-step: bottom-center, a little above the confirm button. Small buttons since
+  // the user is expected to pinch-zoom in on the image while operating this screen.
+  const stepGroup = document.createElement('div');
+  stepGroup.className = 'ovGroup';
+  stepGroup.style.bottom = '58px';
+  stepGroup.style.left = '50%';
+  stepGroup.style.transform = 'translateX(-50%)';
+  const back = ovIconBtn('◀', true);
+  const fwd = ovIconBtn('▶', true);
+  bindStepButton(back, -1);
+  bindStepButton(fwd, 1);
+  stepGroup.appendChild(back); stepGroup.appendChild(fwd);
+  overlayButtonsEl.appendChild(stepGroup);
+
+  // confirm: bottom-center
+  const confirmGroup = document.createElement('div');
+  confirmGroup.className = 'ovGroup';
+  confirmGroup.style.bottom = '10px';
+  confirmGroup.style.left = '50%';
+  confirmGroup.style.transform = 'translateX(-50%)';
+  const confirm = ovBtn('離台', true, true);
+  confirm.addEventListener('click', ()=>{
+    if(state.isPlaying) pausePlayback();
+    state.departureFrame = state.currentFrame;
+    state.markerPt=null; state.edgePt=null; state.markStage=0;
+    showScreen('markpoints');
+  });
+  confirmGroup.appendChild(confirm);
+  overlayButtonsEl.appendChild(confirmGroup);
+}
+
+function buildMarkpointsOverlayButtons(){
+  if(state.markStage < 2){
+    const info = ovBtn(state.markStage===0 ? 'マーカーをタップ' : '台先端をタップ');
+    info.style.position='absolute'; info.style.top='10px'; info.style.left='50%'; info.style.transform='translateX(-50%)';
+    info.style.pointerEvents='none';
+    overlayButtonsEl.appendChild(info);
+    return;
+  }
+
+  // top-center: target toggle (マーカー/台先端) + redo
+  const topGroup = document.createElement('div');
+  topGroup.className = 'ovGroup';
+  topGroup.style.top = '10px'; topGroup.style.left = '50%'; topGroup.style.transform = 'translateX(-50%)';
+  const bMarker = ovBtn('マーカー', false, 'xs');
+  const bEdge = ovBtn('台先端', false, 'xs');
+  const redo = ovBtn('やり直し', false, 'xs');
+  function refreshToggle(){
+    bMarker.classList.toggle('primary', state.adjustTarget==='marker');
+    bEdge.classList.toggle('primary', state.adjustTarget==='edge');
+  }
+  bMarker.addEventListener('click', ()=>{state.adjustTarget='marker'; refreshToggle();});
+  bEdge.addEventListener('click', ()=>{state.adjustTarget='edge'; refreshToggle();});
+  refreshToggle();
+  redo.addEventListener('click', ()=>{
+    if(state.isPlaying) pausePlayback();
+    state.markerPt=null; state.edgePt=null; state.markStage=0;
+    renderStage(); renderCtrlBar(); refreshOverlayButtons('markpoints');
+  });
+  topGroup.appendChild(bMarker); topGroup.appendChild(bEdge); topGroup.appendChild(redo);
+  overlayButtonsEl.appendChild(topGroup);
+
+  // bottom-center: fine nudge (◀▶ horizontal, ▲▼ vertical/height) stacked directly
+  // above the confirm button. ◀▶ are the same small size as ▲▼. The ▲▼ height-nudge
+  // stack sits directly above whichever icon button points in the direction of travel
+  // (▶ for a left-start, ◀ for a right-start), and both adjust whichever point
+  // (marker / block edge) is currently selected above.
+  const bottomGroup = document.createElement('div');
+  bottomGroup.className = 'ovGroup';
+  bottomGroup.style.bottom = '10px'; bottomGroup.style.left = '50%'; bottomGroup.style.transform = 'translateX(-50%)';
+  bottomGroup.style.flexDirection = 'column';
+  bottomGroup.style.alignItems = 'center';
+  bottomGroup.style.gap = '6px';
+
+  const minus = ovIconBtn('◀', true);
+  const plus = ovIconBtn('▶', true);
+  const vUp = ovIconBtn('▲', true);
+  const vDown = ovIconBtn('▼', true);
+
+  const nudgeX = (d)=>{
+    const pt = state.adjustTarget==='marker' ? state.markerPt : state.edgePt;
+    pt.x += d;
+    renderStage();
+  };
+  const nudgeY = (d)=>{
+    const pt = state.adjustTarget==='marker' ? state.markerPt : state.edgePt;
+    pt.y += d;
+    renderStage();
+  };
+  bindAdjustButton(minus, ()=>nudgeX(-1));
+  bindAdjustButton(plus, ()=>nudgeX(1));
+  bindAdjustButton(vUp, ()=>nudgeY(-1));
+  bindAdjustButton(vDown, ()=>nudgeY(1));
+
+  const vStack = document.createElement('div');
+  vStack.className = 'ovVStack';
+  vStack.appendChild(vUp); vStack.appendChild(vDown);
+
+  function columnWith(iconBtn){
+    const col = document.createElement('div');
+    col.className = 'ovCol';
+    col.appendChild(vStack);
+    col.appendChild(iconBtn);
+    return col;
+  }
+
+  const iconRow = document.createElement('div');
+  iconRow.style.display = 'flex';
+  iconRow.style.gap = '8px';
+  iconRow.style.alignItems = 'flex-end';
+  if(state.direction==='left'){
+    iconRow.appendChild(minus);
+    iconRow.appendChild(columnWith(plus));
+  } else {
+    iconRow.appendChild(columnWith(minus));
+    iconRow.appendChild(plus);
+  }
+
+  const confirm = ovBtn('確定', true);
+  confirm.addEventListener('click', ()=>{
+    if(state.isPlaying) pausePlayback();
+    startTrackingScreen();
+  });
+
+  bottomGroup.appendChild(iconRow);
+  bottomGroup.appendChild(confirm);
+  overlayButtonsEl.appendChild(bottomGroup);
+}
+
+// shared helper: a small ◀▶ frame-step row stacked directly above a confirm button,
+// matching the size of the markpoints screen's ◀▶▲▼ buttons.
+function buildStepAboveConfirmGroup(confirmLabel, onConfirm){
+  const group = document.createElement('div');
+  group.className = 'ovGroup';
+  group.style.bottom = '10px';
+  group.style.left = '50%';
+  group.style.transform = 'translateX(-50%)';
+  group.style.flexDirection = 'column';
+  group.style.alignItems = 'center';
+  group.style.gap = '6px';
+
+  const back = ovIconBtn('◀', true);
+  const fwd = ovIconBtn('▶', true);
+  bindStepButton(back, -1);
+  bindStepButton(fwd, 1);
+  const stepRow = document.createElement('div');
+  stepRow.style.display = 'flex';
+  stepRow.style.gap = '8px';
+  stepRow.appendChild(back); stepRow.appendChild(fwd);
+
+  const confirm = ovBtn(confirmLabel, true, 'small');
+  confirm.addEventListener('click', onConfirm);
+
+  group.appendChild(stepRow);
+  group.appendChild(confirm);
+  overlayButtonsEl.appendChild(group);
+}
+
+function buildTrackingOverlayButtons(){
+  // top-center: box nudge buttons (small, matching the markpoints screen's buttons)
+  const topGroup = document.createElement('div');
+  topGroup.className = 'ovGroup';
+  topGroup.style.top = '10px';
+  topGroup.style.left = '50%';
+  topGroup.style.transform = 'translateX(-50%)';
+  const boxMinus = ovBtn('□◀', false, 'small');
+  const boxPlus = ovBtn('□▶', false, 'small');
+  bindAdjustButton(boxMinus, ()=>{ state.boxA.x-=1; state.boxB.x-=1; renderStage(); });
+  bindAdjustButton(boxPlus, ()=>{ state.boxA.x+=1; state.boxB.x+=1; renderStage(); });
+  topGroup.appendChild(boxMinus); topGroup.appendChild(boxPlus);
+  overlayButtonsEl.appendChild(topGroup);
+
+  // bottom-center: frame step stacked directly above the confirm button
+  buildStepAboveConfirmGroup('1m通過', ()=>{
+    if(state.isPlaying) pausePlayback();
+    state.cross1mFrame = state.currentFrame;
+    startCross75Screen();
+  });
+}
+
+function buildCross75OverlayButtons(){
+  buildStepAboveConfirmGroup(blockHeightCmStr()+'cm通過', ()=>{
+    if(state.isPlaying) pausePlayback();
+    state.cross75Frame = state.currentFrame;
+    startWaterEntryScreen();
+  });
+}
+
+function buildWaterEntryOverlayButtons(){
+  // water-surface guide line vertical nudge: half-size, positioned directly above
+  // the live 離台時の重心の高さ preview numbers (which sit just above the centerline).
+  const topGroup = document.createElement('div');
+  topGroup.className = 'ovGroup';
+  topGroup.style.top = '50%';
+  topGroup.style.left = '50%';
+  topGroup.style.transform = 'translate(-50%, calc(-100% - 27px))';
+  const guideUp = ovBtn('水面ガイド▲', false, 'xs');
+  const guideDown = ovBtn('水面ガイド▼', false, 'xs');
+  bindAdjustButton(guideUp, ()=>{ state.waterGuideDy -= 1; renderStage(); });
+  bindAdjustButton(guideDown, ()=>{ state.waterGuideDy += 1; renderStage(); });
+  topGroup.appendChild(guideUp); topGroup.appendChild(guideDown);
+  overlayButtonsEl.appendChild(topGroup);
+
+  // bottom-center: frame step stacked directly above the confirm button
+  buildStepAboveConfirmGroup('着水', ()=>{
+    if(state.isPlaying) pausePlayback();
+    state.waterFrame = state.currentFrame;
+    showScreen('result');
+  });
+}
+
+function drawPoint(pt, color, label){
+  overlayCtx.save();
+  overlayCtx.strokeStyle = color; overlayCtx.fillStyle = color;
+  overlayCtx.lineWidth = Math.max(0.6, 1/state.dpr);
+  overlayCtx.beginPath();
+  overlayCtx.moveTo(pt.x-8, pt.y); overlayCtx.lineTo(pt.x+8, pt.y);
+  overlayCtx.moveTo(pt.x, pt.y-8); overlayCtx.lineTo(pt.x, pt.y+8);
+  overlayCtx.stroke();
+  overlayCtx.beginPath();
+  overlayCtx.arc(pt.x, pt.y, 10, 0, Math.PI*2);
+  overlayCtx.stroke();
+  if(label){
+    overlayCtx.font = 'bold 11px sans-serif';
+    overlayCtx.fillText(label, pt.x+12, pt.y-12);
+  }
+  overlayCtx.restore();
+}
+
+// box corners are exactly two diagonal points (e.g. marker & block-edge marker)
+function drawBoxDiag(ptA, ptB, color, highlightEdgeX){
+  overlayCtx.save();
+  overlayCtx.strokeStyle = color;
+  overlayCtx.lineWidth = Math.max(0.6, 1/state.dpr);
+  const x = Math.min(ptA.x, ptB.x);
+  const y = Math.min(ptA.y, ptB.y);
+  const w = Math.abs(ptA.x - ptB.x);
+  const h = Math.abs(ptA.y - ptB.y);
+  overlayCtx.strokeRect(x, y, w, h);
+  if(highlightEdgeX !== undefined){
+    overlayCtx.strokeStyle = 'rgba(255,90,90,0.6)';
+    overlayCtx.lineWidth = Math.max(0.8, 1.5/state.dpr);
+    overlayCtx.beginPath();
+    overlayCtx.moveTo(highlightEdgeX, y-8);
+    overlayCtx.lineTo(highlightEdgeX, y+h+8);
+    overlayCtx.stroke();
+  }
+  overlayCtx.restore();
+}
+
+/* ============================================================
+   POINTER HANDLING (click/drag) — behavior depends on current screen
+============================================================ */
+let dragTarget = null; // 'marker' | 'edge' | null
+function attachPointerHandlers(){
+  overlayCanvas.addEventListener('pointerdown', onPointerDown);
+  overlayCanvas.addEventListener('pointermove', onPointerMove);
+  overlayCanvas.addEventListener('pointerup', onPointerUp);
+  overlayCanvas.addEventListener('pointercancel', onPointerUp);
+  overlayCanvas.addEventListener('click', onCanvasClick);
+}
+function onCanvasClick(e){
+  const screen = screens[screenIdx];
+  if(screen==='departure' || screen==='tracking' || screen==='cross75' || screen==='waterentry'){
+    togglePlayPause();
+  }
+}
+function canvasPos(e){
+  const r = overlayCanvas.getBoundingClientRect();
+  return { x: (e.clientX-r.left) * (state.canvasW/r.width), y: (e.clientY-r.top) * (state.canvasH/r.height) };
+}
+function onPointerDown(e){
+  const screen = screens[screenIdx];
+  const p = canvasPos(e);
+  if(screen==='markpoints'){
+    if(state.markStage===0){
+      state.markerPt = {x:p.x, y:p.y};
+      state.markStage = 1;
+      renderStage(); renderCtrlBar(); refreshOverlayButtons('markpoints');
+      return;
+    } else if(state.markStage===1){
+      state.edgePt = {x:p.x, y:p.y};
+      state.markStage = 2;
+      renderStage(); renderCtrlBar(); refreshOverlayButtons('markpoints');
+      return;
+    } else {
+      // adjust mode: pick nearest point to drag
+      const dm = dist(p, state.markerPt), de = dist(p, state.edgePt);
+      dragTarget = dm < de ? 'marker' : 'edge';
+      if(Math.min(dm,de) > 40) dragTarget = null; // not close enough, ignore
+    }
+  } else if(screen==='tracking'){
+    // drag anywhere near the box to move the whole rigid box (both corners together)
+    const minX = Math.min(state.boxA.x, state.boxB.x)-20, maxX = Math.max(state.boxA.x, state.boxB.x)+20;
+    const minY = Math.min(state.boxA.y, state.boxB.y)-20, maxY = Math.max(state.boxA.y, state.boxB.y)+20;
+    if(p.x>=minX && p.x<=maxX && p.y>=minY && p.y<=maxY){
+      dragTarget = 'box';
+      dragStart = { px:p.x, py:p.y, a:{x:state.boxA.x,y:state.boxA.y}, b:{x:state.boxB.x,y:state.boxB.y} };
+    }
+  }
+}
+let dragStart = null;
+function onPointerMove(e){
+  if(!dragTarget) return;
+  const p = canvasPos(e);
+  if(dragTarget==='marker'){ state.markerPt = p; renderStage(); }
+  else if(dragTarget==='edge'){ state.edgePt = p; renderStage(); }
+  else if(dragTarget==='box' && dragStart){
+    const dx = p.x - dragStart.px, dy = p.y - dragStart.py;
+    state.boxA = {x: dragStart.a.x+dx, y: dragStart.a.y+dy};
+    state.boxB = {x: dragStart.b.x+dx, y: dragStart.b.y+dy};
+    renderStage();
+  }
+}
+function onPointerUp(e){ dragTarget=null; dragStart=null; }
+function dist(a,b){ return Math.hypot(a.x-b.x, a.y-b.y); }
+
+/* ============================================================
+   SCREEN: CALIBRATION
+============================================================ */
+function renderCalibScreen(){
+  mountViewportInto('stage-calib', true);
+  drawBaseFrame();
+  clearOverlay();
+  drawCalibGuidelines();
+  drawFrameCounter();
+  buildCalibNextRow();
+  buildCalibAdjustPanel();
+}
+
+function buildCalibNextRow(){
+  const row = document.getElementById('calibNextRow');
+  row.innerHTML = '';
+  row.appendChild(makeBtn('次へ：離台フレーム決定 ▶', 'primary', ()=>showScreen('departure')));
+}
+
+function drawCalibGuidelines(){
+  overlayCtx.save();
+  overlayCtx.strokeStyle = 'rgba(255,255,255,0.85)';
+  overlayCtx.lineWidth = 1/state.dpr;
+  overlayCtx.beginPath();
+  overlayCtx.moveTo(state.canvasW/2, 0);
+  overlayCtx.lineTo(state.canvasW/2, state.canvasH);
+  overlayCtx.stroke();
+  overlayCtx.strokeStyle = 'rgba(255,255,255,0.5)';
+  overlayCtx.lineWidth = 1/state.dpr;
+  [0.25, 0.5, 0.75].forEach(f=>{
+    const y = state.canvasH * f;
+    overlayCtx.beginPath();
+    overlayCtx.moveTo(0, y);
+    overlayCtx.lineTo(state.canvasW, y);
+    overlayCtx.stroke();
+  });
+  overlayCtx.restore();
+}
+
+let holdTimerA=null, holdIntervalA=null;
+function bindAdjustButton(el, applyDelta){
+  const start = (e)=>{
+    e.preventDefault();
+    applyDelta();
+    holdTimerA = setTimeout(()=>{
+      holdIntervalA = setInterval(applyDelta, 90);
+    }, 550);
+  };
+  const end = ()=>{ clearTimeout(holdTimerA); clearInterval(holdIntervalA); holdTimerA=null; holdIntervalA=null; };
+  el.addEventListener('pointerdown', start);
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointerleave', end);
+  el.addEventListener('pointercancel', end);
+}
+
+function buildCalibAdjustPanel(){
+  const panel = document.getElementById('calibAdjustPanel');
+  panel.innerHTML='';
+  CALIB_SPECS.forEach(spec=>{
+    const row = document.createElement('div'); row.className='adjRow';
+    const lab = document.createElement('div'); lab.className='adjLabel'; lab.textContent = spec.label;
+    const minus = document.createElement('button'); minus.className='iconBtn'; minus.textContent='−';
+    const val = document.createElement('div'); val.className='adjVal'; val.dataset.key = spec.key;
+    val.textContent = state.transform[spec.key].toFixed(spec.decimals) + spec.unit;
+    const plus = document.createElement('button'); plus.className='iconBtn'; plus.textContent='+';
+    bindAdjustButton(minus, ()=>adjustCalibTransform(spec.key, -spec.step));
+    bindAdjustButton(plus, ()=>adjustCalibTransform(spec.key, spec.step));
+    row.appendChild(lab); row.appendChild(minus); row.appendChild(val); row.appendChild(plus);
+    panel.appendChild(row);
+  });
+}
+
+function runDiagnostics(){
+  const v = state.video;
+  let pixelInfo = '(canvas未取得)';
+  try{
+    const img = baseCtx.getImageData(0,0,baseCanvas.width,baseCanvas.height);
+    let sum=0, max=0;
+    for(let i=0;i<img.data.length;i+=40){ sum+=img.data[i]; if(img.data[i]>max) max=img.data[i]; }
+    const avg = (sum/(img.data.length/40)).toFixed(1);
+    pixelInfo = `平均輝度=${avg} / 最大輝度=${max} (両方0に近い場合は映像フレームが描画されていません)`;
+  }catch(e){ pixelInfo = 'getImageDataエラー: '+e.message; }
+
+  const errMap = {1:'MEDIA_ERR_ABORTED',2:'MEDIA_ERR_NETWORK',3:'MEDIA_ERR_DECODE',4:'MEDIA_ERR_SRC_NOT_SUPPORTED'};
+  const err = v.error ? `code=${v.error.code} (${errMap[v.error.code]||'unknown'})` : 'なし';
+
+  const msg = [
+    '=== 診断情報 ===',
+    `videoWidth x videoHeight: ${v.videoWidth} x ${v.videoHeight}`,
+    `duration: ${v.duration?.toFixed(3)} 秒`,
+    `readyState: ${v.readyState} (4=再生可能なフレームあり)`,
+    `networkState: ${v.networkState}`,
+    `video.error: ${err}`,
+    `paused: ${v.paused} / currentTime: ${v.currentTime?.toFixed(3)}`,
+    `canvasサイズ(表示): ${state.canvasW} x ${state.canvasH} / (実解像度): ${baseCanvas.width} x ${baseCanvas.height} (dpr=${state.dpr.toFixed(2)})`,
+    `ピクセル情報: ${pixelInfo}`,
+  ].join('\n');
+  alert(msg);
+}
+
+
+/* ============================================================
+   SCREEN: DEPARTURE FRAME FINDER
+============================================================ */
+function renderDepartureScreen(){
+  mountViewportInto('stage-departure', true);
+  drawBaseFrame();
+  clearOverlay();
+  drawCenterLine();
+  drawCenterLineH();
+  drawFrameCounter();
+  if(state.departureFrame === state.currentFrame){
+    overlayCtx.save();
+    overlayCtx.fillStyle='rgba(255,210,63,0.9)';
+    overlayCtx.font='bold 12px sans-serif';
+    overlayCtx.fillText('✓ 離台フレームに設定済み', 8, 32);
+    overlayCtx.restore();
+  }
+}
+
+/* ============================================================
+   SCREEN: MARK POINTS
+============================================================ */
+function renderMarkPointsScreen(){
+  mountViewportInto('stage-markpoints', true);
+  // always show the confirmed departure frame
+  if(state.currentFrame !== state.departureFrame){
+    seekToFrame(state.departureFrame, ()=>renderMarkPointsScreen());
+    return;
+  }
+  drawBaseFrame();
+  clearOverlay();
+  drawCenterLine();
+  drawCenterLineH();
+  if(state.markerPt) drawPoint(state.markerPt, 'rgba(255,210,63,0.6)', 'マーカー(重心)');
+  if(state.edgePt) drawPoint(state.edgePt, 'rgba(61,220,151,0.6)', '台先端');
+  if(state.markerPt && state.edgePt) drawBoxDiag(state.markerPt, state.edgePt, 'rgba(255,90,90,0.55)');
+}
+function ensureHintDiv(containerId){
+  const holder = document.getElementById(containerId);
+  let hd = holder.querySelector('.hint');
+  if(!hd){
+    hd = document.createElement('div');
+    hd.className='hint';
+    holder.appendChild(hd);
+  }
+  return hd;
+}
+
+/* ============================================================
+   SCREEN: TRACKING (1m crossing, horizontal)
+============================================================ */
+function startTrackingScreen(){
+  state.boxA = {x: state.markerPt.x, y: state.markerPt.y}; // marker corner
+  state.boxB = {x: state.edgePt.x,   y: state.edgePt.y};   // block-edge corner
+  state.cross1mFrame = null;
+  seekToFrame(state.departureFrame, ()=>{
+    showScreen('tracking');
+  });
+}
+
+function trackingTargetEdgeX(){
+  // the box's leading edge (in the direction of travel) — this is the line the
+  // marker should be watched against as frames advance.
+  return state.direction==='left'
+    ? Math.max(state.boxA.x, state.boxB.x)
+    : Math.min(state.boxA.x, state.boxB.x);
+}
+
+// live preview: horizontal velocity if the CURRENTLY displayed frame were confirmed as the 1m-crossing frame
+function liveHorizontalVelocityPreview(){
+  if(state.departureFrame==null) return null;
+  const t1 = (state.currentFrame - state.departureFrame) / state.fps;
+  if(t1<=0) return null;
+  return LINE_DIST_M / t1;
+}
+
+function renderTrackingScreen(){
+  mountViewportInto('stage-tracking', true);
+  drawBaseFrame();
+  clearOverlay();
+  drawCenterLine();
+  drawCenterLineH();
+  drawFrameCounter();
+  drawBoxDiag(state.boxA, state.boxB, 'rgba(255,90,90,0.55)', trackingTargetEdgeX());
+  const vPreview = liveHorizontalVelocityPreview();
+  if(vPreview!=null){
+    drawCenterNumber(vPreview.toFixed(2)+'m/s', state.canvasH/2 - 4, 'rgba(255,210,63,1)');
+  }
+}
+
+/* ============================================================
+   SCREEN: CROSS75 (75cm height crossing, vertical)
+============================================================ */
+function startCross75Screen(){
+  state.cross75Frame = null;
+  seekToFrame(state.departureFrame, ()=>{
+    showScreen('cross75');
+  });
+}
+
+function renderCross75Screen(){
+  mountViewportInto('stage-cross75', true);
+  drawBaseFrame();
+  clearOverlay();
+  drawCenterLine();
+  drawCenterLineH(true); // emphasize (translucent yellow): this is the line being checked on this screen
+  drawFrameCounter();
+  if(state.cross75Frame === state.currentFrame){
+    overlayCtx.save();
+    overlayCtx.fillStyle='rgba(255,210,63,0.9)';
+    overlayCtx.font='bold 12px sans-serif';
+    overlayCtx.fillText('✓ '+blockHeightCmStr()+'cm通過フレームに設定済み', 8, 32);
+    overlayCtx.restore();
+  }
+}
+
+/* ============================================================
+   SCREEN: WATER ENTRY
+============================================================ */
+function startWaterEntryScreen(){
+  state.waterFrame = null;
+  seekToFrame(state.departureFrame, ()=>{
+    showScreen('waterentry');
+  });
+}
+
+// live preview: departure center-of-gravity height (calculated + reference) if the
+// CURRENTLY displayed frame were confirmed as the water-entry frame
+function liveDepartureHeightPreview(){
+  const df = state.departureFrame, f1 = state.cross1mFrame, f75 = state.cross75Frame;
+  if(df==null || f1==null || f75==null) return null;
+  const fps = state.fps;
+  const blockHeight = blockHeightM();
+  const t1  = (f1 - df) / fps;
+  const t75 = (f75 - df) / fps;
+  const T   = (state.currentFrame - df) / fps; // treat current frame as candidate water-entry frame
+  const tFall75 = T - t75;
+  if(t1<=0 || t75<=0 || T<=0 || tFall75<=0) return null;
+
+  const v75 = (blockHeight - 0.5*G*tFall75*tFall75) / tFall75;
+  const v0  = v75 - G*t75;
+  const h0  = v0*T + 0.5*G*T*T;
+
+  let h0_ref = null;
+  if(state.edgePt && state.markerPt && state.canvasW){
+    const centerX = state.canvasW/2;
+    const distEdgeToCenter = Math.abs(state.edgePt.x - centerX);
+    if(distEdgeToCenter>0){
+      const scaleMPerPx = LINE_DIST_M / distEdgeToCenter;
+      const verticalDiffPx = state.edgePt.y - state.markerPt.y;
+      h0_ref = blockHeight + verticalDiffPx*scaleMPerPx;
+    }
+  }
+  return { h0, h0_ref };
+}
+
+function renderWaterEntryScreen(){
+  mountViewportInto('stage-waterentry', true);
+  if(state.waterGuideDy === null){
+    state.waterGuideDy = waterLineDefaultOffsetPx();
+  }
+  drawBaseFrame();
+  clearOverlay();
+  drawCenterLine();
+  drawCenterLineH();
+  drawWaterGuideLine();
+  drawFrameCounter();
+  const hPreview = liveDepartureHeightPreview();
+  if(hPreview){
+    const mainText = hPreview.h0.toFixed(2);
+    const refText = hPreview.h0_ref!=null ? ('('+hPreview.h0_ref.toFixed(2)+')') : '';
+    drawCenterNumberPair(mainText, 'rgba(255,210,63,1)', refText, 'rgba(80,210,255,1)', state.canvasH/2 - 6);
+  }
+  if(state.waterFrame === state.currentFrame){
+    overlayCtx.save();
+    overlayCtx.fillStyle='rgba(255,210,63,0.9)';
+    overlayCtx.font='bold 12px sans-serif';
+    overlayCtx.fillText('✓ 着水フレームに設定済み', 8, 32);
+    overlayCtx.restore();
+  }
+}
+
+/* ============================================================
+   FRAME STEPPING (shared) with long-press auto-repeat
+============================================================ */
+let holdTimer=null, holdInterval=null;
+function stepFrame(delta){
+  const newIdx = state.currentFrame + delta;
+  seekToFrame(newIdx, ()=>{
+    renderStage();
+  });
+}
+function bindStepButton(el, delta){
+  const start = (e)=>{
+    e.preventDefault();
+    stepFrame(delta);
+    holdTimer = setTimeout(()=>{
+      holdInterval = setInterval(()=>stepFrame(delta*5), 220);
+    }, 1000);
+  };
+  const end = ()=>{
+    clearTimeout(holdTimer); clearInterval(holdInterval);
+    holdTimer=null; holdInterval=null;
+  };
+  el.addEventListener('pointerdown', start);
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointerleave', end);
+  el.addEventListener('pointercancel', end);
+}
+
+/* ============================================================
+   RENDER DISPATCH
+============================================================ */
+function renderStage(){
+  const screen = screens[screenIdx];
+  if(screen==='calib') renderCalibScreen();
+  else if(screen==='departure') renderDepartureScreen();
+  else if(screen==='markpoints') renderMarkPointsScreen();
+  else if(screen==='tracking') renderTrackingScreen();
+  else if(screen==='cross75') renderCross75Screen();
+  else if(screen==='waterentry') renderWaterEntryScreen();
+  else if(screen==='result') renderResultScreen();
+}
+
+/* ============================================================
+   CONTROL BARS PER SCREEN
+============================================================ */
+function renderCtrlBar(){
+  const bar = document.getElementById('ctrlBar');
+  bar.innerHTML='';
+  const screen = screens[screenIdx];
+  bar.classList.toggle('collapsed', screen==='departure' || screen==='tracking' || screen==='markpoints' || screen==='cross75' || screen==='waterentry');
+
+  if(screen==='calib'){
+    bar.appendChild(frameStepGroup());
+    bar.appendChild(makeBtn('診断情報', null, runDiagnostics));
+    bar.appendChild(spacer());
+  }
+
+  else if(screen==='departure'){
+    // controls now live directly on the video (bottom-center overlay); nothing needed here
+  }
+
+  else if(screen==='markpoints'){
+    // controls now live directly on the video overlay
+  }
+
+  else if(screen==='tracking'){
+    // controls now live directly on the video (top-center box nudge, bottom-center frame/confirm)
+  }
+
+  else if(screen==='cross75'){
+    // controls now live directly on the video (bottom-center frame/confirm)
+  }
+
+  else if(screen==='waterentry'){
+    // controls now live directly on the video (top-center guide nudge, bottom-center frame/confirm)
+  }
+
+  else if(screen==='result'){
+    bar.appendChild(makeBtn('もう一度（同じ動画）', null, ()=>showScreen('departure')));
+    bar.appendChild(spacer());
+    bar.appendChild(makeBtn('別の動画を読み込む', 'primary', ()=>location.reload()));
+  }
+}
+
+function frameStepGroup(){
+  const wrap = document.createElement('div');
+  wrap.style.display='flex'; wrap.style.gap='6px'; wrap.style.alignItems='center';
+  const back = document.createElement('button'); back.className='iconBtn'; back.textContent='◀';
+  const fwd = document.createElement('button'); fwd.className='iconBtn'; fwd.textContent='▶';
+  bindStepButton(back, -1);
+  bindStepButton(fwd, 1);
+  const label = document.createElement('div'); label.className='frameLabel';
+  label.id='frameLabelLive';
+  updateFrameLabel(label);
+  const obs = ()=>updateFrameLabel(label);
+  // simple polling update since seekToFrame is async
+  const iv = setInterval(()=>{ if(!document.body.contains(label)){clearInterval(iv); return;} updateFrameLabel(label); }, 150);
+  wrap.appendChild(back); wrap.appendChild(label); wrap.appendChild(fwd);
+  return wrap;
+}
+function updateFrameLabel(label){
+  label.textContent = 'f '+state.currentFrame+' / '+(state.frameCount-1);
+}
+
+function sliderControl(name, value, min, max, step, onChange){
+  const wrap = document.createElement('div'); wrap.className='sliderRow';
+  const lab = document.createElement('span'); lab.textContent = name;
+  const input = document.createElement('input');
+  input.type='range'; input.min=min; input.max=max; input.step=step; input.value=value;
+  const val = document.createElement('span'); val.className='val'; val.textContent = value;
+  input.addEventListener('input', ()=>{
+    val.textContent = input.value;
+    onChange(parseFloat(input.value));
+  });
+  wrap.appendChild(lab); wrap.appendChild(input); wrap.appendChild(val);
+  return wrap;
+}
+
+function makeBtn(text, cls, onClick, disabled){
+  const b = document.createElement('button');
+  b.className = 'btn' + (cls?(' '+cls):'');
+  b.textContent = text;
+  if(disabled) b.disabled = true;
+  b.addEventListener('click', onClick);
+  return b;
+}
+function makeLabel(text){
+  const d = document.createElement('div');
+  d.style.fontSize='13px'; d.style.color='var(--sub)';
+  d.textContent = text;
+  return d;
+}
+function spacer(){ const d=document.createElement('div'); d.className='grow'; return d; }
+
+/* ============================================================
+   RESULT / PHYSICS CALCULATIONS
+============================================================ */
+function fmtSignedSpeed(v){
+  const dir = v>=0 ? '↓下向き' : '↑上向き';
+  return Math.abs(v).toFixed(2)+' m/s ('+dir+')';
+}
+function fmtAngle(deg){
+  const dir = deg>=0 ? '下向き' : '上向き';
+  return Math.abs(deg).toFixed(1)+'°('+dir+')';
+}
+
+function renderResultScreen(){
+  const card = document.getElementById('resultCard');
+  const df = state.departureFrame, f1 = state.cross1mFrame, f75 = state.cross75Frame, fw = state.waterFrame;
+
+  if(df==null || f1==null || f75==null || fw==null || !state.markerPt || !state.edgePt){
+    card.innerHTML = '<div style="color:var(--danger)">必要なフレーム・座標が未確定です。最初からやり直してください。</div>';
+    return;
+  }
+
+  const fps = state.fps; // capture fps: this (not playback fps) is what converts frame counts to real time
+  const blockHeight = blockHeightM();
+  const mass = parseFloat(document.getElementById('massInput').value) || 60;
+
+  const t1  = (f1 - df) / fps;   // 離台 -> 1m通過
+  const t75 = (f75 - df) / fps;  // 離台 -> 75cm通過
+  const T   = (fw - df) / fps;   // 離台 -> 着水 (滞空時間)
+  const tFall75 = T - t75;       // 75cm通過 -> 着水 の落下時間
+
+  const cmLabel = blockHeightCmStr();
+  const warn = [];
+  if(t1<=0)  warn.push('1m通過フレームが離台フレーム以前です');
+  if(t75<=0) warn.push(cmLabel+'cm通過フレームが離台フレーム以前です');
+  if(T<=0)   warn.push('着水フレームが離台フレーム以前です');
+  if(tFall75<=0) warn.push('着水フレームが'+cmLabel+'cm通過フレーム以前です');
+
+  const Vh = t1>0 ? (LINE_DIST_M / t1) : 0; // 離台時の水平速度 m/s (滞空中一定と仮定)
+
+  // 75cm到達時の落下速度 → 離台時の落下速度 → 着水時の落下速度 (自由落下の式を利用)
+  const v75    = tFall75>0 ? ((blockHeight - 0.5*G*tFall75*tFall75) / tFall75) : NaN;
+  const v0     = v75 - G*t75;      // 離台時の落下速度(鉛直, 下向き正)
+  const vEntry = v0 + G*T;         // 着水時の落下速度(鉛直, 下向き正)
+
+  // 離台時の重心の高さ(計算値): h0 = v0*T + 0.5*g*T^2
+  const h0 = v0*T + 0.5*G*T*T;
+
+  // 離台時の重心の高さ(参考値): 台端-1mラインの水平画素距離を基準にした等方スケールで概算
+  const centerX = state.canvasW/2;
+  const distEdgeToCenter = Math.abs(state.edgePt.x - centerX);
+  const boxW = Math.abs(state.markerPt.x - state.edgePt.x);
+  const offsetEdge_m = distEdgeToCenter>0 ? (boxW/distEdgeToCenter) * LINE_DIST_M : 0; // 離台時マーカー-台先端距離(m)
+  const scaleMPerPx = distEdgeToCenter>0 ? (LINE_DIST_M/distEdgeToCenter) : 0;
+  const verticalDiffPx = state.edgePt.y - state.markerPt.y; // +ならマーカーが台端より上(画像上)
+  const h0_ref = blockHeight + verticalDiffPx*scaleMPerPx;
+
+  // 角度
+  const angleDeparture = Math.atan2(v0, Vh) * 180/Math.PI;
+  const angleEntry     = Math.atan2(vEntry, Vh) * 180/Math.PI;
+
+  // 合成速度
+  const VdepartureTotal = Math.sqrt(Vh*Vh + v0*v0);
+  const VentryTotal     = Math.sqrt(Vh*Vh + vEntry*vEntry);
+
+  // 飛距離
+  const flightHorizDist = Vh*T;
+  const totalDist = flightHorizDist + offsetEdge_m;
+
+  // 運動エネルギー
+  const KEentry     = 0.5*mass*VentryTotal*VentryTotal;
+  const KEdeparture = 0.5*mass*VdepartureTotal*VdepartureTotal;
+
+  card.innerHTML = `
+    ${warn.length ? `<div style="color:var(--danger);font-size:12px;margin-bottom:10px;">⚠ ${warn.join(' / ')}</div>` : ''}
+    <div class="big">${Vh.toFixed(2)}</div>
+    <div class="unit">離台時の水平速度 m/s　(${(Vh*3.6).toFixed(2)} km/h)</div>
+
+    <div class="row" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line);"><span>離台時の落下速度(鉛直)</span><b>${fmtSignedSpeed(v0)}</b></div>
+    <div class="row"><span>離台時の飛び出し角度</span><b>${fmtAngle(angleDeparture)}</b></div>
+    <div class="row"><span>離台時合成速度</span><b>${VdepartureTotal.toFixed(2)} m/s</b></div>
+    <div class="row"><span>離台時の重心の高さ(計算値)</span><b>${h0.toFixed(2)} m</b></div>
+    <div class="row"><span>離台時の重心の高さ(参考値)</span><b>${h0_ref.toFixed(2)} m</b></div>
+
+    <div class="row" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line);"><span>着水時の落下速度(鉛直)</span><b>${fmtSignedSpeed(vEntry)}</b></div>
+    <div class="row"><span>入水角度</span><b>${fmtAngle(angleEntry)}</b></div>
+    <div class="row"><span>入水時合成速度</span><b>${VentryTotal.toFixed(2)} m/s</b></div>
+
+    <div class="row" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line);"><span>滞空時間(離台〜着水)</span><b>${T.toFixed(3)} s</b></div>
+    <div class="row"><span>台先端〜マーカー着水の飛距離</span><b>${totalDist.toFixed(2)} m</b></div>
+    <div class="row"><span>(内訳: 離台時マーカー-台端距離)</span><b>${offsetEdge_m.toFixed(2)} m</b></div>
+
+    <div class="row" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line);"><span>運動エネルギー(着水時)</span><b>${KEentry.toFixed(1)} J</b></div>
+    <div class="row"><span>運動エネルギー(離台時)</span><b>${KEdeparture.toFixed(1)} J</b></div>
+
+    <div class="row" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line);opacity:.6;"><span>離台フレーム</span><b>${df}</b></div>
+    <div class="row"><span>1m通過フレーム</span><b>${f1}</b></div>
+    <div class="row"><span>${blockHeightCmStr()}cm通過フレーム</span><b>${f75}</b></div>
+    <div class="row"><span>着水フレーム</span><b>${fw}</b></div>
+    <div class="row"><span>撮影fps / 再生fps</span><b>${fps} / ${state.playbackFps}</b></div>
+    <div class="row"><span>体重 / 台高さ</span><b>${mass}kg / ${blockHeight}m</b></div>
+  `;
+}
+
+/* ============================================================
+   INIT
+============================================================ */
+
+</script>
+</body>
+</html>
