@@ -348,6 +348,13 @@ startGate({ appName: 'DIVE ANALYZER', require: 'admin', accountSlot: '#screen-up
     <p>画像分析により水平速度、高さ、飛び出し角度、入水角度、飛距離、運動エネルギーなどを出力します。</p>
     <a href="javascript:void(0)" onclick="openShootingNotes()" style="color:var(--danger);font-size:13px;font-weight:700;text-decoration:underline;">※撮影上の注意点※</a>
     <div class="fieldRow">
+      <label>分析</label>
+      <div class="segBtns">
+        <button id="modeFull" class="active" onclick="setAnalysisMode('full')">フル</button>
+        <button id="modeSimple" onclick="setAnalysisMode('simple')">簡易</button>
+      </div>
+    </div>
+    <div class="fieldRow">
       <label>スタート方向</label>
       <div class="segBtns">
         <button id="dirLeft" class="active" onclick="setDirection('left')">左→右</button>
@@ -577,6 +584,7 @@ startGate({ appName: 'DIVE ANALYZER', require: 'admin', accountSlot: '#screen-up
 
 <video id="video" playsinline muted preload="auto"></video>
 
+<script src="trim.js"></script>
 <script>
 // 撮影日入力欄の初期値用。<input type="date">が要求するYYYY-MM-DD形式でローカル日付を返す
 // (v54: 撮影日の初期値を空欄から当日に変更)。
@@ -839,15 +847,40 @@ function oneMArrowStr(){
 // (DIVE EXPLORER側で「新しい方の説明文を優先する」判定に使う想定だったが、この値が
 // 当てにならないと判定自体が機能しない)。ここに一箇所だけ定義し、バージョンを
 // 上げるたびにここだけ更新すればよいようにする。
-const APP_VERSION = 'v140c';
+const APP_VERSION = 'v141';
 { // v140c: 版名の表示(動画読込画面の下端)と、PCでタイトルにマウスを乗せたときの表示
   const el = document.getElementById('appVersionLabel'); if(el) el.textContent = 'DIVE ANALYZER ' + APP_VERSION;
   const t = document.querySelector('#topbar .title'); if(t) t.title = 'DIVE ANALYZER ' + APP_VERSION;
 }
 
+/* ============================================================
+   v141: 簡易分析
+   離台と指先着水の2フレームで重心だけを指定し、水平速度・飛び出し角度・離台時の高さ・
+   重心入水角度などを出す。state.simpleMode は簡易分析のときだけ true にし、フル分析では
+   項目ごと持たない(フル分析の書き出し内容を変えないため)。
+============================================================ */
+function isSimple(){ return state.simpleMode === true; }
+// 動画読込画面で選んだ「フル/簡易」(次回も同じ)を state と表示に反映する
+function applyAnalysisMode(){
+  const simple = (loadSavedSettings() || {}).analysisMode === 'simple';
+  // HTML読み込みの途中では、読み込んだ分析の種類を変えない
+  if(!importingForResultResume){ if(simple) state.simpleMode = true; else delete state.simpleMode; }
+  document.getElementById('modeFull').classList.toggle('active', !simple);
+  document.getElementById('modeSimple').classList.toggle('active', simple);
+  if(screens[screenIdx]==='upload') document.getElementById('stepBadge').textContent = getStepLabels()[0];
+}
+function setAnalysisMode(mode){
+  saveSettingsPatch({ analysisMode: mode });
+  applyAnalysisMode();
+}
+
 const screens = ['upload','calib','departure','markpoints','tracking','fingerentry','headentry','toeentry','result','blockset','blockshin','blockext','mosaic','blockonset'];
 let screenIdx = 0;
 function getStepLabels(){
+  if(isSimple()){
+    return ['1 / 5 動画読み込み','2 / 5 カメラ設置の確認','3 / 5 離台フレームの確定','4 / 5 重心の指定','','5 / 5 指先着水フレームの確定','','','結果(簡易)',
+      '','','','モザイク範囲の指定',''];
+  }
   return [
     '1 / 8 動画読み込み',
     '2 / 8 カメラ設置の確認',
@@ -1232,6 +1265,9 @@ function resetStateForNewVideo(){
   // v118: 個々の項目をハードコードした既定値に戻す代わりに、保存済みの前回設定
   // (なければ工場出荷時デフォルト)を反映する共通関数を使う。
   applyUploadFormDefaults();
+  importingForResultResume = false;
+  applyAnalysisMode(); // v141
+  currentVideoFile = null; originalVideo = null; // v141
 
   showScreen('upload');
 }
@@ -1270,8 +1306,15 @@ function startNextSwimmerSameVideo(){
   Object.keys(state).forEach(k=>{ delete state[k]; });
   Object.assign(state, fresh, keep);
   onsetResetData(); // v138a
+  applyAnalysisMode(); // v141
 
   resetZoomState();
+  if(originalVideo){
+    // v141: 切り出した動画で分析していた場合は、次の泳者を探せるよう元の動画に戻す
+    const o = originalVideo; originalVideo = null;
+    replaceVideo(o.file, o.name, o.frame).then(()=>showScreen('departure'), err=>alert(err.message));
+    return;
+  }
   showScreen('departure');
 }
 
@@ -1303,7 +1346,8 @@ function showScreen(name){
   cancelPendingMarkpointsTap();
   resetNativePageZoom();
   // v138c: 他の画面から動画読込画面に戻ったとき、HTML読み込み直後の案内(対象の動画名)と読み込み待ち状態は破棄する
-  if(name==='upload' && screens[screenIdx]!=='upload'){ setImportedVideoNameNotice(null); importingForResultResume = false; }
+  if(name==='upload' && screens[screenIdx]!=='upload'){ setImportedVideoNameNotice(null); importingForResultResume = false; applyAnalysisMode(); }
+  if(name==='result' || name==='upload') upgradeBackup = null; // v141
   if(name==='result') trackingReviewBackup = null; // v138c(戻るボタンでの復元後に破棄)
   if(name==='upload'){ resumeCalibActive = false; resumeNewCalibPending = false; calibFromResult = false; calibReturnBackup = null; departReviewBackup = null; }
   // v135: 画像調整画面のズームは、他の画面へ持ち越さない(出入りのたびに1倍へ戻す)
@@ -1364,6 +1408,14 @@ function goBack(){
     showScreen('result');
     return;
   }
+  if(upgradeBackup && screens[screenIdx]==='markpoints'){
+    // v141: 「詳しく分析する」をやめて、簡易分析の結果へ戻る
+    Object.assign(state, upgradeBackup); upgradeBackup = null;
+    showScreen('result');
+    return;
+  }
+  if(isSimple() && screens[screenIdx]==='fingerentry'){ showScreen('markpoints'); return; }
+  if(isSimple() && screens[screenIdx]==='result'){ showScreen('fingerentry'); return; }
   if(screenIdx>0) showScreen(screens[screenIdx-1]);
 }
 
@@ -1420,6 +1472,7 @@ function updateUploadFpsSummary(){
 applyUploadFormDefaults();
 restoreSavedTransformIntoState();
 restoreSavedSwimmerInfoIntoState(); // v132a
+queueMicrotask(applyAnalysisMode); // v141: このスクリプトの読み込みが終わってから
 
 // video.error.code → ユーザー向けの分かりやすい説明文。読み込みエラー表示と
 // 「動画の診断情報」の両方で共通して使う。
@@ -1444,6 +1497,9 @@ document.getElementById('fileInput').addEventListener('change', e=>{
   // 実際のファイル名と異なる合成名(例: 数字+.mp4)が返る場合があることが分かったため、
   // 結果画面で手動修正できるようにしている(state.videoFileNameはあくまで初期値)。
   state.videoFileName = f.name;
+  currentVideoFile = f; originalVideo = null; // v141
+  // v141: 前の動画の簡易分析の点を、次の動画の「続き」と取り違えないようにする
+  if(!importingForResultResume){ state.fingerFrame = null; state.fingerTipPt = null; state.fingerHeadTopPt = null; state.fingerHipPt = null; }
   // v118: この時点の「動画読込画面」の設定(基準距離・台高さ・オフセット・fps・方向等)を
   // 次回以降のデフォルトとして保存する。
   // v126: 「HTML読み込み」「ブロック期の分析を追加」では、画面の設定値は読み込んだhtmlの
@@ -1521,6 +1577,7 @@ let importingForResultResume = false;
 // 順、既存の画面をそのまま使う)に進んで補い、最初からやり直さずに結果画面へ進めるようにする。
 // 全項目が揃っているときは、従来通りそのまま結果画面に進む。
 function proceedToResultOrSupplement(){
+  if(isSimple()){ showScreen('result'); return; } // v141
   const baseOk = state.departureFrame!=null && state.cross1mFrame!=null
     && state.fingerFrame!=null && state.markerPt && state.edgePt && state.headTopPt
     && state.trackingComPt && state.fingerTipPt && state.fingerHeadTopPt && state.fingerHipPt;
@@ -1598,6 +1655,7 @@ function applyImportedStateForResultResume(importedState){
   // しまうため、先に初期化してから読み込む。
   state.blockOnsetFrame = null; state.blockOnsetAutoFrame = null; state.blockOnsetRefFrame = null;
   onsetResetData();
+  delete state.simpleMode; // v141: フル分析のHTMLには無い
   for(const k in importedState){
     if(exclude.has(k)) continue;
     state[k] = importedState[k];
@@ -1887,7 +1945,7 @@ function scheduleTapCommit(commitFn){
 function commitMarkpointsTap(p){
   if(state.markStage===0){
     state.headTopPt = {x:p.x, y:p.y};
-    state.markStage = 1;
+    state.markStage = state.markerPt ? 3 : 1; // v141: 簡易分析の続きでは、重心は指定済み
   } else if(state.markStage===1){
     state.markerPt = {x:p.x, y:p.y};
     // v128: 台先端が画像調整画面で指定済みなら、台先端のタップは省略して調整モードへ
@@ -2326,6 +2384,117 @@ function buildCalibOverlayButtons(){
 // ズームの影響を受けない領域)に移した。以前はbuildDepartureOverlayButtons/
 // buildMarkpointsOverlayButtonsとしてoverlayButtonsEl(画像上)に配置していたが、
 // この2つの関数に置き換えている(refreshOverlayButtons()側の呼び出しも削除済み)。
+/* ============================================================
+   v141: 動画の切り出し(trim.js)
+   離台の前後だけを、圧縮し直さずに新しい動画にする。以後の分析は切り出した動画で行うので、
+   保存した動画と書き出したHTMLが必ず対応し、元の動画を消しても続きの分析ができる。
+============================================================ */
+const CUT_BEFORE_SEC = 3, CUT_AFTER_SEC = 2; // 実時間(秒)
+let currentVideoFile = null; // 分析中の動画ファイル
+let originalVideo = null;    // 切り出し後に持っておく元の動画 {file, name, frame}
+
+// 動画だけを差し替える(画像調整・設定・座標はそのまま)
+function replaceVideo(file, name, frame){
+  return new Promise((resolve, reject)=>{
+    const v = state.video, old = v.src;
+    pausePlayback();
+    v.onerror = ()=>reject(new Error(describeVideoError(v.error)));
+    v.onloadedmetadata = ()=>{
+      if(old.startsWith('blob:')) URL.revokeObjectURL(old);
+      currentVideoFile = file;
+      state.videoFileName = name;
+      state.duration = v.duration;
+      state.frameCount = Math.floor(v.duration * state.playbackFps);
+      seekToFrame(frame, resolve);
+    };
+    v.src = URL.createObjectURL(file);
+  });
+}
+// 切り出した動画の同じコマが、元の動画と同じ絵かを確かめる(フレーム番号のずれを防ぐ)
+async function cutMatches(blob, frame, reference){
+  const v = document.createElement('video');
+  v.muted = true; v.playsInline = true; v.preload = 'auto';
+  // iPad では、画面に置いていない動画のコマが描けないことがあるので、見えない大きさで置く
+  v.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0.01;pointer-events:none;';
+  document.body.appendChild(v);
+  const url = URL.createObjectURL(blob);
+  const wait = (ev, start)=> new Promise((resolve, reject)=>{
+    const timer = setTimeout(()=>reject(new Error('切り出した動画を開けませんでした')), 10000);
+    v.addEventListener(ev, ()=>{ clearTimeout(timer); resolve(); }, {once:true});
+    v.addEventListener('error', ()=>{ clearTimeout(timer); reject(new Error(describeVideoError(v.error))); }, {once:true});
+    start();
+  });
+  try{
+    await wait('loadedmetadata', ()=>{ v.src = url; v.load(); });
+    await wait('seeked', ()=>{ v.currentTime = Math.max(0.001, frame/state.playbackFps); });
+    for(let i=0; i<8; i++){ // シークの完了から絵が出るまで、少し遅れることがある
+      if(thumbDifference(frameThumb(v), reference) < 1) return true;
+      await new Promise(r=>setTimeout(r, 150));
+    }
+    return false;
+  } finally { v.removeAttribute('src'); v.load(); v.remove(); URL.revokeObjectURL(url); }
+}
+function frameThumb(video){
+  const c = document.createElement('canvas'); c.width = 320; c.height = 180;
+  const g = c.getContext('2d', {willReadFrequently:true}); g.drawImage(video, 0, 0, 320, 180);
+  return g.getImageData(0, 0, 320, 180).data;
+}
+function thumbDifference(a, b){
+  let sum = 0;
+  for(let i=0; i<a.length; i++) sum += Math.abs(a[i]-b[i]);
+  return sum/(a.length*0.75);
+}
+let cutting = false;
+async function cutAroundCurrentFrame(){
+  if(cutting) return;
+  pausePlayback();
+  if(!confirm('今表示している場面の、約'+CUT_BEFORE_SEC+'秒前から'+CUT_AFTER_SEC+'秒後(実時間)までを切り出します。\n離台のあたりを表示していますか？')) return;
+  cutting = true;
+  const src = { file: currentVideoFile, name: state.videoFileName, frame: state.currentFrame };
+  try{
+    await new Promise(r=>seekToFrame(src.frame, r));
+    const reference = frameThumb(state.video);
+    const from = Math.max(0, src.frame - CUT_BEFORE_SEC*state.fps)/state.playbackFps;
+    const to = (src.frame + CUT_AFTER_SEC*state.fps)/state.playbackFps;
+    const cut = await DATrim.cut(src.file, from, to);
+    const frame = src.frame - Math.round(cut.startTime*state.playbackFps);
+    if(!(await cutMatches(cut.blob, frame, reference))) throw new Error('切り出した動画のコマが元の動画と一致しませんでした');
+    const base = (src.name || 'video').replace(/\.[^.]*$/, '');
+    const name = sanitizeFilenamePart(base+'_cut'+Math.round(src.frame/state.fps)+'s') + '.mp4';
+    const file = new File([cut.blob], name, {type:'video/mp4'});
+    await replaceVideo(file, name, frame);
+    originalVideo = src;
+    showScreen('departure');
+    showCutSaveDialog(file);
+  }catch(err){
+    alert('切り出せませんでした。元の動画のまま分析を続けられます。\n\n'+err.message);
+    if(currentVideoFile !== src.file || state.video.error) await replaceVideo(src.file, src.name, src.frame).catch(()=>{});
+    showScreen('departure');
+  }finally{ cutting = false; }
+}
+function showCutSaveDialog(file){
+  const wrap = document.createElement('div');
+  wrap.id = 'cutSaveDialog';
+  wrap.style.cssText = 'position:fixed;inset:0;z-index:300;background:rgba(0,0,0,0.7);display:flex;align-items:center;justify-content:center;padding:20px;';
+  const panel = document.createElement('div');
+  panel.style.cssText = 'background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;max-width:420px;display:flex;flex-direction:column;gap:12px;font-size:14px;line-height:1.6;';
+  const text = document.createElement('div');
+  text.textContent = '切り出しました(実時間 約'+(state.frameCount/state.fps).toFixed(1)+'秒、'+(file.size/1e6).toFixed(0)+'MB)。保存してから、この動画で分析を続けてください。元の動画を消すのは、保存した動画を開けることを確かめてからにしてください。';
+  const nameEl = document.createElement('div');
+  nameEl.textContent = file.name; nameEl.style.cssText = 'font-family:var(--mono);font-size:12px;color:var(--sub);word-break:break-all;';
+  let saved = false;
+  panel.append(text, nameEl, makeBtn('ファイルに保存', 'primary', ()=>{ downloadBlobFile(file, file.name); saved = true; }));
+  if(navigator.canShare && navigator.canShare({files:[file]})){
+    panel.append(makeBtn('共有(写真に保存など)', null, ()=>{ navigator.share({files:[file]}).then(()=>{ saved = true; }, ()=>{}); }));
+  }
+  panel.append(makeBtn('分析を続ける', null, ()=>{
+    if(!saved && !confirm('切り出した動画をまだ保存していません。保存しないと、後で続きの分析に使えません。このまま続けますか？')) return;
+    wrap.remove();
+  }));
+  wrap.append(panel);
+  document.body.appendChild(wrap);
+}
+
 function buildDepartureCtrlBar(bar){
   buildDepartureSeekRow(bar);
   if(trimAlignMode){
@@ -2336,7 +2505,7 @@ function buildDepartureCtrlBar(bar){
   buildFrameConfirmCtrlBar(bar, '離台', ()=>{
     if(state.isPlaying) pausePlayback();
     state.departureFrame = state.currentFrame;
-    state.markerPt=null; state.headTopPt=null; state.markStage=0;
+    state.markerPt=null; state.headTopPt=null; state.markStage=isSimple()?1:0;
     // v128: 台先端は画像調整画面で指定済みの値(生座標)から求める。未指定の場合のみ従来通り
     // markpoints画面でタップする。
     state.edgePt = edgeCanvasFromRaw();
@@ -2384,6 +2553,10 @@ function buildDepartureSeekRow(bar){
       renderCtrlBar();
     }));
   });
+  // v141: 長い動画は、表示中の場面の前後だけを切り出して、その動画で分析できる
+  if(currentVideoFile && !originalVideo && !trimAlignMode && !state.reviewSingleStep && state.frameCount/state.fps > CUT_BEFORE_SEC+CUT_AFTER_SEC+1){
+    speedRow.appendChild(makeBtn('✂ 切り出し', 'small', cutAroundCurrentFrame));
+  }
   bar.appendChild(speedRow);
 
   // -1F/+1Fや倍速再生など、シークバー以外の操作でフレームが変わった場合にも表示を
@@ -2399,19 +2572,19 @@ function buildMarkpointsCtrlBar(bar){
   if(state.markStage < 3) return;
   buildAdjustCtrlBar(bar, {
     // v128: 台先端が画像調整画面で指定済みの場合は固定(ここでは微調整しない)
-    targets: state.edgeRawPt ? [['headTop','頭頂'], ['marker','重心']] : [['headTop','頭頂'], ['marker','重心'], ['edge','台先端']],
-    getAdjustTarget: ()=>state.adjustTarget,
+    targets: isSimple() ? [['marker','重心']] : state.edgeRawPt ? [['headTop','頭頂'], ['marker','重心']] : [['headTop','頭頂'], ['marker','重心'], ['edge','台先端']],
+    getAdjustTarget: ()=>isSimple() ? 'marker' : state.adjustTarget,
     setAdjustTarget: (key)=>{ state.adjustTarget = key; },
     onFrameRedo: reviewDepartureFrame, // v133a
     pickPoint: ()=>{
-      if(state.adjustTarget==='marker') return state.markerPt;
+      if(isSimple() || state.adjustTarget==='marker') return state.markerPt;
       if(state.adjustTarget==='edge') return state.edgePt;
       return state.headTopPt;
     },
     onRedo: ()=>{
       if(state.isPlaying) pausePlayback();
       cancelPendingMarkpointsTap();
-      state.markerPt=null; state.headTopPt=null; state.markStage=0;
+      state.markerPt=null; state.headTopPt=null; state.markStage=isSimple()?1:0;
       if(!state.edgeRawPt) state.edgePt=null;
       renderStage(); renderCtrlBar(); refreshOverlayButtons('markpoints');
     },
@@ -2427,7 +2600,7 @@ function buildMarkpointsCtrlBar(bar){
         showScreen('result');
         return;
       }
-      startTrackingScreen();
+      if(isSimple()) startFingerEntryScreen(); else startTrackingScreen();
     }
   });
 }
@@ -2497,6 +2670,13 @@ function buildTrackingOverlayButtons(){
 ============================================================ */
 function startFingerEntryScreen(){
   state.reviewSingleStep = false;
+  if(!isSimple() && state.fingerFrame!=null && state.fingerHipPt && !state.fingerTipPt){
+    // v141: 簡易分析の続き。フレームと重心は指定済みなので、指先と頭頂だけを足す
+    state.fingerStage = 1;
+    state.fingerAdjustTarget = 'fingertip';
+    seekToFrame(state.fingerFrame, ()=>{ showScreen('fingerentry'); });
+    return;
+  }
   state.fingerFrame = null;
   state.fingerStage = 0;
   state.fingerTipPt = null;
@@ -3587,8 +3767,8 @@ const VH_DISCREPANCY_WARN = 0.10; // 仮のしきい値(10%)。データを見�
 function computeHorizontalVelocity(){
   const df = state.departureFrame, f1 = state.cross1mFrame, ff = state.fingerFrame, fps = state.fps;
   const out = { Vh: 0, method: 'none', V1m: null, Vfin: null, discrepancy: null, warn: false };
-  if(df==null || f1==null || !fps) return out;
-  const t1 = (f1 - df) / fps;
+  if(df==null || (f1==null && !isSimple()) || !fps) return out;
+  const t1 = f1!=null ? (f1 - df) / fps : 0;
   const frameBased = t1>0 ? (lineDistM() / t1) : 0;
   const scale = liveScaleMPerPx();
   if(!scale || !state.markerPt){
@@ -3835,7 +4015,7 @@ function onPointerDown(e){
         state.fingerStage = 2;
       } else if(state.fingerStage===2){
         state.fingerHeadTopPt = {x:p.x, y:p.y};
-        state.fingerStage = 3;
+        state.fingerStage = state.fingerHipPt ? 4 : 3; // v141
       } else if(state.fingerStage===3){
         state.fingerHipPt = {x:p.x, y:p.y};
         state.fingerStage = 4;
@@ -4643,7 +4823,7 @@ function openAdjustFromResult(kind){
   if(kind==='calib'){
     openCalibFromResult();
   } else if(kind==='depart'){
-    if(state.departureFrame==null || !state.markerPt || !state.headTopPt){ alert('離台の座標が未確定です'); renderCtrlBar(); return; }
+    if(state.departureFrame==null || !state.markerPt || (!state.headTopPt && !isSimple())){ alert('離台の座標が未確定です'); renderCtrlBar(); return; }
     state.reviewSingleStep = true;
     state.markStage = 3;
     state.adjustTarget = 'marker'; // v133c: 重心を選択済みにする
@@ -4964,15 +5144,16 @@ function renderCtrlBar(){
         state.fingerTipPt = null;
         state.fingerHeadTopPt = null;
         state.fingerHipPt = null;
-        state.fingerStage = 1;
+        state.fingerStage = isSimple() ? 3 : 1;
         renderStage(); renderCtrlBar(); refreshOverlayButtons('fingerentry');
       }, frameRangeAfterDeparture());
     } else if(state.fingerStage===4){
       buildAdjustCtrlBar(bar, {
-        targets: [['fingertip','指先'], ['headtop','頭頂'], ['hip','重心']],
-        getAdjustTarget: ()=>state.fingerAdjustTarget,
+        targets: isSimple() ? [['hip','重心']] : [['fingertip','指先'], ['headtop','頭頂'], ['hip','重心']],
+        getAdjustTarget: ()=>isSimple() ? 'hip' : state.fingerAdjustTarget,
         setAdjustTarget: (key)=>{ state.fingerAdjustTarget = key; },
         pickPoint: ()=>{
+          if(isSimple()) return state.fingerHipPt;
           if(state.fingerAdjustTarget==='fingertip') return state.fingerTipPt;
           if(state.fingerAdjustTarget==='headtop') return state.fingerHeadTopPt;
           return state.fingerHipPt;
@@ -4980,7 +5161,7 @@ function renderCtrlBar(){
         onFrameRedo: reviewFingerEntry,
         onRedo: ()=>{
           if(state.isPlaying) pausePlayback();
-          state.fingerTipPt=null; state.fingerHeadTopPt=null; state.fingerHipPt=null; state.fingerStage=1;
+          state.fingerTipPt=null; state.fingerHeadTopPt=null; state.fingerHipPt=null; state.fingerStage=isSimple()?3:1;
           renderStage(); renderCtrlBar(); refreshOverlayButtons('fingerentry');
         },
         confirmLabel: '確定',
@@ -4990,6 +5171,8 @@ function renderCtrlBar(){
           if(state.reviewSingleStep){
             // v130: 結果画面の「指先やり直し」から来た場合は、頭頂着水に進まず結果画面へ戻る
             state.reviewSingleStep = false;
+            showScreen('result');
+          } else if(isSimple()){
             showScreen('result');
           } else {
             startHeadEntryScreen();
@@ -5093,7 +5276,7 @@ function renderCtrlBar(){
     if(resultRedoMenuOpen){
       const menu = document.createElement('div');
       menu.style.cssText = 'display:flex;flex-direction:column;flex-basis:100%;gap:6px;';
-      const rowDefs = [
+      const rowDefs = isSimple() ? [[['画像調整','calib'], ['離台','depart'], ['指先着水','finger']]] : [
         [['画像調整','calib'], ['離台','depart'], [oneMArrowStr(),'cross1m'], ['指先着水','finger'], ['頭頂着水','head']],
         [['b始動前','blockset'], ['b動き出し','blockonset'], ['b後ろ脛最大傾','blockshin'], ['b後ろ脚伸展','blockext']]
       ];
@@ -6202,7 +6385,7 @@ function outlinedFillText(ctx, text, x, y){
 function renderTrajectoryPreview(annotations, onDone){
   const wrap = document.getElementById('trajectoryPreviewWrap');
   if(!wrap){ if(onDone) onDone(); return; }
-  const traj = computeComTrajectory();
+  const traj = isSimple() ? computeSimpleTrajectory() : computeComTrajectory();
   if(!traj){
     wrap.innerHTML = '<div style="font-size:12px;color:var(--sub);padding:4px 0 8px;">軌道プレビューに必要なフレーム・座標が未確定です</div>';
     if(onDone) onDone();
@@ -6250,6 +6433,8 @@ function drawTrajectoryOnto(ctx, traj, annotations, fingerCrop){
   ctx.restore();
   // v132: モザイク範囲(ctxはvw×vhのビットマップ)
   applyMosaicRects(ctx, state.vw, state.vh);
+
+  if(traj.simple){ drawSimpleTrajectory(ctx, traj, annotations, ts); ctx.restore(); return; } // v141
 
   // 指先着水フレームの指先-重心矩形の画像(背景ごとそのまま、v59)を、離台フレーム背景の
   // 上に、指先着水フレームでの指先-重心座標と同じ位置に貼り付ける。軌道曲線・姿勢角の線・
@@ -6934,7 +7119,7 @@ function getResumableStateSnapshot(){
 function resultExportFilename(){
   // v80: ブロック期詳細分析が実施済み(state.blockAnalysisDone)の場合は、"DA"の直後に
   // "b"を付けて"DAb"とする(未実施のファイルと見分けやすくするため)。
-  const parts = [state.blockAnalysisDone ? 'DAb' : 'DA'];
+  const parts = [isSimple() ? 'DAs' : state.blockAnalysisDone ? 'DAb' : 'DA'];
   if(state.shootDate) parts.push(state.shootDate);
   if(state.swimmerMemo) parts.push(state.swimmerMemo);
   return sanitizeFilenamePart(parts.join('_')) + '.html';
@@ -7012,6 +7197,8 @@ async function exportResultAsHtml(){
     }
     const mosaicBtnInClone = clone.querySelector('#mosaicOpenBtn');
     if(mosaicBtnInClone) mosaicBtnInClone.remove(); // v133: 書き出したhtml単体では動かないため
+    const upgradeBtnInClone = clone.querySelector('#simpleUpgradeBtn');
+    if(upgradeBtnInClone) upgradeBtnInClone.parentElement.remove(); // v141
     const exportBtnInClone = clone.querySelector('#exportHtmlBtn');
     if(exportBtnInClone) exportBtnInClone.remove();
     // v106: 「次泳者分析」も動画・app state依存で書き出したhtml単体では機能しないため、
@@ -7059,6 +7246,7 @@ async function exportResultAsHtml(){
 
     const payload = {
       schemaVersion: 1,
+      ...(isSimple() ? { analysisMode: 'simple' } : {}), // v141
       appVersion: APP_VERSION,
       videoFileName: state.videoFileName,
       exportedAt: new Date().toISOString(),
@@ -7090,7 +7278,7 @@ async function exportResultAsHtml(){
       // 重複実装せずに済む(「結果をコピー」機能と全く同じ内容・順序になる)。先頭の1行は
       // 「撮影日　泳者メモ　体重kg」という特殊な行(コロン区切りではない)なので、
       // 読み込み側で別扱いする必要がある。
-      resultCopyLines: buildResultCopyLines(r),
+      resultCopyLines: resultCopyLines(r),
       // v128: 座標の「正」は生座標(調整前の動画そのままの座標、動画のネイティブpx)。stateの
       // 各座標(canvas座標)は、書き出し時のcanvasサイズ・画像調整値で換算した派生値。
       rawCoords: buildRawCoordsForExport(),
@@ -7111,7 +7299,7 @@ async function exportResultAsHtml(){
       fmtElevationAngle, fmtPt, fmtPostureAngle,
       // v122: buildResultCopyLinesが内部で使うfmtSignedAnglePlainが埋め込まれておらず、
       // 書き出したhtmlの「結果をコピー」がエラーで止まっていた(ReferenceError)ため追加。
-      fmtSignedAnglePlain, buildResultCopyLines, fallbackCopy,
+      fmtSignedAnglePlain, isSimple() ? buildSimpleCopyLines : buildResultCopyLines, fallbackCopy,
       metricLabel, showMetricInfo, closeMetricInfo, showMetricTooltip, hideMetricTooltip
     ].map(fn=>fn.toString()).join('\n\n');
 
@@ -7140,7 +7328,7 @@ async function exportResultAsHtml(){
       + '  const showFeedback = (ok)=>{ if(!btn) return; const original = \'結果をコピー\'; btn.textContent = ok ? \'コピーしました\' : \'コピー失敗\'; setTimeout(()=>{ btn.textContent = original; }, 1500); };\n'
       + '  let text;\n'
       + '  try{\n'
-      + '    const lines = buildResultCopyLines(DA_DATA.result, {direction: DA_DATA.state && DA_DATA.state.direction, stopAtVideoFileName: true});\n'
+      + '    const lines = '+(isSimple() ? 'buildSimpleCopyLines' : 'buildResultCopyLines')+'(DA_DATA.result, {direction: DA_DATA.state && DA_DATA.state.direction, stopAtVideoFileName: true});\n'
       + '    text = lines.join(String.fromCharCode(10));\n'
       + '  }catch(e){ showFeedback(false); return; }\n'
       + '  if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(text).then(()=>showFeedback(true)).catch(()=>fallbackCopy(text, showFeedback)); } else { fallbackCopy(text, showFeedback); }\n'
@@ -7192,7 +7380,181 @@ async function exportResultAsHtml(){
   }
 }
 
+// 結果画面の入力欄(撮影日・メモなど)の動き。フル分析・簡易分析で共通
+function bindResultInputs(){
+  const dateEl = document.getElementById('resultShootDateInput');
+  const memoEl = document.getElementById('resultMemoInput');
+  const massEl = document.getElementById('resultMassInput');
+  const videoNameEl = document.getElementById('resultVideoFileNameInput');
+  if(dateEl) dateEl.addEventListener('input', e=>{ state.shootDate = e.target.value; saveSwimmerInfo(); rebuildResultPreservingFocus(e.target, 'resultShootDateInput'); });
+  // 泳者メモ・体重はテキスト/数値のソフトキーボード入力なので、1文字ごとにカード全体を
+  // 再構築(innerHTML差し替え)すると、モバイルでキーボードが即座に閉じて入力できなくなる。
+  // そのため入力中は何もせず、フォーカスが外れた時点(change)でのみ再計算・再描画する。
+  if(memoEl) memoEl.addEventListener('change', e=>{ state.swimmerMemo = e.target.value; saveSwimmerInfo(); renderResultScreen(); });
+  if(massEl) massEl.addEventListener('change', e=>{ state.mass = e.target.value; saveSwimmerInfo(); renderResultScreen(); });
+  if(videoNameEl) videoNameEl.addEventListener('change', e=>{ state.videoFileName = e.target.value; renderResultScreen(); });
+  const cameraMemoEl = document.getElementById('resultCameraMemoInput');
+  const cameraVDistEl = document.getElementById('resultCameraVDistInput');
+  if(cameraMemoEl) cameraMemoEl.addEventListener('change', e=>{ state.cameraSetupMemo = e.target.value; renderResultScreen(); });
+  if(cameraVDistEl) cameraVDistEl.addEventListener('change', e=>{ state.cameraVerticalDist = e.target.value; renderResultScreen(); });
+  const copyChk = document.getElementById('copyIncludeFrameListChk');
+  if(copyChk) copyChk.addEventListener('change', e=>{ state.copyIncludeFrameList = e.target.checked; });
+}
+
+// v141: 簡易分析の計算。式はフル分析と同じで、速度は離台と指先着水の重心の2点から求める。
+function computeSimpleResult(){
+  const df = state.departureFrame, ff = state.fingerFrame, fps = state.fps;
+  if(df==null || ff==null || !state.markerPt || !state.edgePt || !state.fingerHipPt) return null;
+  const scale = liveScaleMPerPx();
+  const tFinger = (ff - df)/fps;
+  if(!scale || !(tFinger>0)) return null;
+  const Vh = computeHorizontalVelocity().Vh, v0 = computeVerticalVelocity().v0;
+  const h0_ref = blockHeightM() + (state.edgePt.y - state.markerPt.y)*scale;
+  const offsetEdge_m = Math.abs(state.markerPt.x - state.edgePt.x)*scale;
+  const deg = (v)=> Math.atan2(v, Vh)*180/Math.PI;
+  const T = solveWaterEntryTimeFromV0(v0, h0_ref);
+  const r = { analysisMode:'simple', Vh, v0, h0_ref, offsetEdge_m, T, tFinger,
+    angleDeparture: deg(v0), comAngleFinger: deg(v0 + G*tFinger),
+    vEntry:null, angleEntry:null, totalDist:null, fw:null, comEntryPred:null };
+  if(T!=null){
+    r.vEntry = v0 + G*T; r.angleEntry = deg(r.vEntry); r.totalDist = Vh*T + offsetEdge_m;
+    r.fw = Math.round(df + T*fps);
+    const dir = state.direction==='left' ? 1 : -1;
+    r.comEntryPred = { frame: r.fw, T, x: state.markerPt.x + dir*Vh*T/scale, y: state.markerPt.y + h0_ref/scale };
+  }
+  return r;
+}
+// 離台→指先着水→重心着水(計算)を通る1本の放物線
+function computeSimpleTrajectory(){
+  const r = computeSimpleResult();
+  if(!r || !r.comEntryPred) return null;
+  const scale = liveScaleMPerPx(), dir = state.direction==='left' ? 1 : -1, N = 48;
+  const curvePoints = Array.from({length:N+1}, (_,i)=>{
+    const t = r.T*i/N;
+    return { x: state.markerPt.x + dir*r.Vh*t/scale, y: state.markerPt.y + (r.v0*t + 0.5*G*t*t)/scale };
+  });
+  return { simple:true, curvePoints, anchors:[state.markerPt, state.fingerHipPt, r.comEntryPred] };
+}
+// 背景を描いた後に呼ぶ。線・●・文字の大きさと色はフル分析の画像に合わせる
+function drawSimpleTrajectory(ctx, traj, r, ts){
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,210,63,0.9)'; ctx.lineWidth = 1.2*ts;
+  ctx.beginPath();
+  traj.curvePoints.forEach((p,i)=>{ if(i===0) ctx.moveTo(p.x,p.y); else ctx.lineTo(p.x,p.y); });
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(70,255,120,0.95)';
+  traj.anchors.forEach(p=>{ ctx.beginPath(); ctx.arc(p.x, p.y, 4*(2/3)*ts, 0, Math.PI*2); ctx.fill(); });
+  ctx.font = 'bold '+(11*ts)+'px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(255,255,255,0.95)'; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.lineWidth = 1.2*ts; ctx.lineJoin = 'round';
+  const put = (text, p, dy)=>{ // 画像の端で切れないように寄せる
+    const half = ctx.measureText(text).width/2 + 4*ts;
+    outlinedFillText(ctx, text, Math.max(half, Math.min(state.canvasW-half, p.x)), Math.min(state.canvasH-4*ts, p.y+dy));
+  };
+  put(r.Vh.toFixed(2)+'m/s, '+r.h0_ref.toFixed(2)+'m, '+fmtLaunchAngle(r.angleDeparture), traj.anchors[0], -12*ts);
+  put(r.totalDist.toFixed(2)+'m, '+fmtAnglePlain(r.angleEntry), traj.anchors[2], 22*ts);
+  ctx.restore();
+}
+// 「結果をコピー」と書き出しの行。DIVE EXPLORERが行の名前でそろえるので、名前はフル分析と同じにする
+function buildSimpleCopyLines(r, opts){
+  opts = opts || {};
+  const lines = [
+    `${r.shootDate}　${r.swimmerMemo}　(体重未入力)`,
+    `離台時の水平速度: ${r.Vh.toFixed(2)} m/s`,
+    `離台時の落下速度: ${fmtSignedSpeed(r.v0)}`,
+    `離台時の飛び出し角度: ${fmtLaunchAngle(r.angleDeparture)}`,
+    `離台時の重心の高さ: ${r.h0_ref.toFixed(2)} m`,
+    `指先着水時の重心ベクトル角: ${fmtAnglePlain(r.comAngleFinger)}`,
+    `重心入水角度: ${r.angleEntry!=null ? fmtAnglePlain(r.angleEntry) : '-'}`,
+    `台先端〜重心着水の飛距離: ${r.totalDist!=null ? r.totalDist.toFixed(2)+' m' : '-'}`,
+    `分析モード: 簡易`,
+    `動画ファイル名: ${r.videoFileName || '(不明)'}`
+  ];
+  if(opts.stopAtVideoFileName) return lines;
+  lines.push(`撮影fps / 再生fps: ${(+r.fps).toFixed(2)} / ${(+r.playbackFps).toFixed(2)}`, `基準距離 / 台高さ: ${r.lineDist}m / ${r.blockHeight}m`);
+  return lines;
+}
+function resultCopyLines(r, opts){
+  return r.analysisMode==='simple' ? buildSimpleCopyLines(r, opts) : buildResultCopyLines(r, opts);
+}
+
+function renderSimpleResult(){
+  const card = document.getElementById('resultCard');
+  const r = computeSimpleResult();
+  if(!r){
+    state.lastResult = null;
+    card.innerHTML = '<div style="color:var(--danger)">計算できませんでした。指先着水フレームが離台より後か、重心と台先端の位置が正しいかを、下の「やり直し」から確かめてください。</div>';
+    return;
+  }
+  Object.assign(r, {
+    shootDate: state.shootDate || '(日付未設定)', swimmerMemo: state.swimmerMemo || '(メモなし)',
+    df: state.departureFrame, ff: state.fingerFrame, fps: state.fps, playbackFps: state.playbackFps,
+    videoFileName: state.videoFileName, blockHeight: blockHeightM(), lineDist: lineDistMStr(),
+    ptDeparture: {com: state.markerPt, edge: state.edgePt}, ptFinger: {com: state.fingerHipPt}
+  });
+  const warn = [];
+  if(r.T==null) warn.push('重心の着水を計算できませんでした(重心・台先端の位置を確認してください)');
+  else if(r.T<=r.tFinger) warn.push('計算上、指先着水より先に重心が着水しています(指先着水フレームと重心の位置を確認してください)');
+  // 色分けの基準はフル分析と同じ(高さは、指先着水時の重心ベクトル角と重心入水角度の両方で決める)
+  const fingerCls = metricColorClass('fingerVectorAngle', r.comAngleFinger), entryCls = metricColorClass('entryAngle', r.angleEntry);
+  const heightCls = (fingerCls==='metricBad' || entryCls==='metricBad') ? 'metricBad' : (fingerCls==='metricGood' && entryCls==='metricGood') ? 'metricGood' : '';
+  const tile = (label, key, value, unit, cls)=> `<div style="background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px 6px;text-align:center;">
+      <div style="font-size:13px;color:var(--sub);">${metricLabel(label, key)}</div>
+      <div style="margin-top:4px;white-space:nowrap;"><span class="${cls||''}" style="font-size:32px;font-weight:700;font-family:var(--mono);">${value}</span><span class="unit"> ${unit}</span></div></div>`;
+  const row = (label, key, html)=> `<div class="row"><span>${metricLabel(label, key)}</span><b>${html}</b></div>`;
+  card.innerHTML = `
+    <div id="trajectoryPreviewWrap" style="margin-bottom:12px;"></div>
+    <div class="row resultMetaRow" style="margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--line);align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:6px;">
+      <span class="dateWrap" style="position:relative;display:block;flex:0 0 94px;width:94px;min-width:0;max-width:94px;overflow:hidden;border-radius:8px;">
+        <span style="display:block;box-sizing:content-box;width:72px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:14px;font-family:var(--mono);line-height:1.2;white-space:nowrap;">${fmtShootDateShort(state.shootDate)}</span>
+        <input type="date" id="resultShootDateInput" value="${state.shootDate}" onclick="try{this.showPicker&&this.showPicker()}catch(e){}" style="position:absolute;left:0;top:0;width:94px;max-width:94px;min-width:0;height:100%;opacity:0;margin:0;padding:0;border:0;box-sizing:border-box;">
+      </span>
+      <input type="text" id="resultMemoInput" value="${escapeHtmlText(state.swimmerMemo)}" placeholder="泳者メモ(氏名など)" style="width:100px;">
+      <button type="button" class="btn small" style="padding:6px 10px;" onmousedown="event.preventDefault()" onclick="insertAtSymbolIntoMemo()">@</button>
+    </div>
+    ${warn.length ? `<div style="color:var(--danger);font-size:12px;margin-bottom:10px;">⚠ ${warn.join(' / ')}</div>` : ''}
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+      ${tile('水平速度', 'Vh', r.Vh.toFixed(2), 'm/s')}
+      ${tile('飛び出し角度', 'launchAngle', (-r.angleDeparture).toFixed(1), '°')}
+      ${tile('離台時の高さ', 'h0', r.h0_ref.toFixed(2), 'm', heightCls)}
+      ${tile('重心入水角度', 'entryAngle', r.angleEntry!=null ? Math.abs(r.angleEntry).toFixed(1) : '-', '°', entryCls)}
+    </div>
+    <div style="display:flex;align-items:center;justify-content:center;gap:14px;margin:12px 0;">
+      <button class="copyBtn" onclick="copyResultToClipboard(this)">結果をコピー</button>
+      <button class="copyBtn" id="exportHtmlBtn" onclick="exportResultAsHtml()">エクスポート</button>
+      <button class="copyBtn" id="nextSwimmerBtn" onclick="startNextSwimmerSameVideo()">次泳者分析</button>
+    </div>
+    ${row('離台時の落下速度', 'fallSpeed', fmtSignedSpeed(r.v0))}
+    ${row('台先端〜重心着水の飛距離', 'totalDist', r.totalDist!=null ? r.totalDist.toFixed(2)+' m' : '-')}
+    ${row('指先着水時の重心ベクトル角', 'fingerVectorAngle', colorizeMetric('fingerVectorAngle', r.comAngleFinger, fmtAnglePlain(r.comAngleFinger)))}
+    <div style="text-align:center;margin:14px 0;"><button class="btn" id="simpleUpgradeBtn" onclick="upgradeSimpleToFull()">詳しく分析する ▶</button></div>
+    <div class="row" style="align-items:center;">
+      <span>動画ファイル名</span>
+      <input type="text" id="resultVideoFileNameInput" value="${escapeHtmlText(state.videoFileName)}" placeholder="(手動で入力/修正してください)" style="width:150px;">
+    </div>
+    <div class="row"><span>撮影fps / 再生fps</span><b>${(+r.fps).toFixed(2)} / ${(+r.playbackFps).toFixed(2)}</b></div>
+    <div class="row"><span>基準距離 / 台高さ</span><b>${r.lineDist}m / ${r.blockHeight}m</b></div>
+  `;
+  state.lastResult = r;
+  renderTrajectoryPreview(r);
+  bindResultInputs();
+}
+
+// 簡易分析の続きとして、足りない点(頭頂・1m通過・指先・頭頂着水・つま先入水)だけを足してフル分析にする
+let upgradeBackup = null;
+function upgradeSimpleToFull(){
+  upgradeBackup = { simpleMode:true, trackingStage:0, headTopPt:null, cross1mFrame:null, trackingComPt:null, fingerTipPt:null, fingerHeadTopPt:null, fingerStage:4, markStage:3,
+    headEntryFrame:null, headEntryTopPt:null, headEntryHipPt:null, headEntryStage:0, toeEntryFrame:null, toeEntryToePt:null, toeEntryStage:0,
+    departureFrame: state.departureFrame, markerPt: {...state.markerPt}, fingerFrame: state.fingerFrame, fingerHipPt: {...state.fingerHipPt} };
+  delete state.simpleMode;
+  state.reviewSingleStep = false;
+  state.markStage = 0;
+  state.adjustTarget = 'headTop';
+  resultRedoMenuOpen = false;
+  seekToFrame(state.departureFrame, ()=>{ showScreen('markpoints'); });
+}
+
 function renderResultScreen(){
+  if(isSimple()){ renderSimpleResult(); return; } // v141
   const card = document.getElementById('resultCard');
   const df = state.departureFrame, f1 = state.cross1mFrame;
   const ff = state.fingerFrame;
@@ -7468,23 +7830,7 @@ function renderResultScreen(){
     renderBlockPhaseImagesPreview();
   });
 
-  const dateEl = document.getElementById('resultShootDateInput');
-  const memoEl = document.getElementById('resultMemoInput');
-  const massEl = document.getElementById('resultMassInput');
-  const videoNameEl = document.getElementById('resultVideoFileNameInput');
-  if(dateEl) dateEl.addEventListener('input', e=>{ state.shootDate = e.target.value; saveSwimmerInfo(); rebuildResultPreservingFocus(e.target, 'resultShootDateInput'); });
-  // 泳者メモ・体重はテキスト/数値のソフトキーボード入力なので、1文字ごとにカード全体を
-  // 再構築(innerHTML差し替え)すると、モバイルでキーボードが即座に閉じて入力できなくなる。
-  // そのため入力中は何もせず、フォーカスが外れた時点(change)でのみ再計算・再描画する。
-  if(memoEl) memoEl.addEventListener('change', e=>{ state.swimmerMemo = e.target.value; saveSwimmerInfo(); renderResultScreen(); });
-  if(massEl) massEl.addEventListener('change', e=>{ state.mass = e.target.value; saveSwimmerInfo(); renderResultScreen(); });
-  if(videoNameEl) videoNameEl.addEventListener('change', e=>{ state.videoFileName = e.target.value; renderResultScreen(); });
-  const cameraMemoEl = document.getElementById('resultCameraMemoInput');
-  const cameraVDistEl = document.getElementById('resultCameraVDistInput');
-  if(cameraMemoEl) cameraMemoEl.addEventListener('change', e=>{ state.cameraSetupMemo = e.target.value; renderResultScreen(); });
-  if(cameraVDistEl) cameraVDistEl.addEventListener('change', e=>{ state.cameraVerticalDist = e.target.value; renderResultScreen(); });
-  const copyChk = document.getElementById('copyIncludeFrameListChk');
-  if(copyChk) copyChk.addEventListener('change', e=>{ state.copyIncludeFrameList = e.target.checked; });
+  bindResultInputs();
 
   // 「結果をコピー」用に、表示欄の一番上(撮影日/メモ/体重)から運動エネルギー(離台時)までの内容を保存しておく
   state.lastResult = {
@@ -7666,7 +8012,7 @@ function buildResultCopyLines(r, opts){
 function copyResultToClipboard(btnEl){
   const r = state.lastResult;
   if(!r) return;
-  const lines = buildResultCopyLines(r, {direction: state.direction, includeFrameList: state.copyIncludeFrameList});
+  const lines = resultCopyLines(r, {direction: state.direction, includeFrameList: state.copyIncludeFrameList});
   const text = lines.join('\n');
   const btn = btnEl || document.querySelector('button[onclick^="copyResultToClipboard"]');
   const showFeedback = (ok)=>{
