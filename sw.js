@@ -2,7 +2,7 @@
 // 最新を先に見るので、index.html を差し替えたときに版の番号を上げる必要はない。
 // ファイルを増やしたら FILES に足すこと。
 const FILES = [
-  './index.html', './manifest.json',
+  './index.html', './trim.js', './manifest.json',
   './auth/boot.js', './auth/gate.js', './auth/gate.css', './auth/cloud.js', './auth/config.js', './vendor/firebase.mjs',
   './icon-192.png', './icon-512.png', './apple-touch-icon.png', './favicon.ico',
 ];
