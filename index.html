@@ -323,6 +323,29 @@ startGate({ appName: 'DIVE ANALYZER', require: 'admin', accountSlot: '#screen-up
     color:#f4b133;
   }
 </style>
+<!-- v142: 時計の表示を避ける余白と、iPad 用の大きさ。書き出すhtmlには入れない(1つ目のstyleだけが入る) -->
+<style id="touchStyle">
+  #topbar{padding-top:calc(6px + env(safe-area-inset-top));}
+  #ctrlBar.reserving > *{visibility:hidden;}
+  .ipad body{-webkit-user-select:none;-webkit-touch-callout:none;}
+  .ipad input,.ipad textarea{-webkit-user-select:text;user-select:text;}
+  .ipad.standalone #topbar{padding-top:calc(6px + max(24px, env(safe-area-inset-top)));}
+  .ipad #backBtn{min-width:88px;min-height:44px;font-size:16px;text-align:left;}
+  .ipad .btn,.ipad .copyBtn,.ipad .segBtns button{min-height:44px;min-width:44px;font-size:14px;}
+  .ipad .ovGroup button{min-height:44px;min-width:44px;}
+  .ipad .ctrlBar:not(.collapsed){padding-bottom:max(8px, env(safe-area-inset-bottom));}
+  .ipad .adjGap{display:none;}
+  .ipad .adjSelect{order:1;flex:1 1 300px !important;}
+  .ipad .adjToggles{flex-direction:row !important;}
+  .ipad .adjMove{order:2;flex:0 0 auto !important;gap:14px !important;}
+  .ipad .adjMove > div{flex-direction:row !important;}
+  .ipad .adjConfirm{order:3;flex:0 0 auto !important;margin-left:36px;}
+  .ipad #finePanel,.ipad #reticlePanel{order:4;}
+  #loupe{position:fixed;z-index:300;width:180px;height:180px;border-radius:50%;border:2px solid #fff;
+    box-shadow:0 2px 12px rgba(0,0,0,.6);pointer-events:none;display:none;background:#000;}
+  #penNotice{position:fixed;z-index:310;left:50%;bottom:150px;transform:translateX(-50%);display:none;align-items:center;gap:12px;
+    background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 8px 8px 14px;font-size:14px;}
+</style>
 </head>
 <body style="display:none">
 
@@ -847,7 +870,7 @@ function oneMArrowStr(){
 // (DIVE EXPLORER側で「新しい方の説明文を優先する」判定に使う想定だったが、この値が
 // 当てにならないと判定自体が機能しない)。ここに一箇所だけ定義し、バージョンを
 // 上げるたびにここだけ更新すればよいようにする。
-const APP_VERSION = 'v141';
+const APP_VERSION = 'v142';
 { // v140c: 版名の表示(動画読込画面の下端)と、PCでタイトルにマウスを乗せたときの表示
   const el = document.getElementById('appVersionLabel'); if(el) el.textContent = 'DIVE ANALYZER ' + APP_VERSION;
   const t = document.querySelector('#topbar .title'); if(t) t.title = 'DIVE ANALYZER ' + APP_VERSION;
@@ -1358,7 +1381,9 @@ function showScreen(name){
   });
   document.getElementById('stepBadge').textContent = getStepLabels()[screenIdx];
   document.getElementById('backBtn').style.visibility = (screenIdx===0)?'hidden':'visible';
-  renderCtrlBar();
+  enteringScreen = true;
+  try { renderCtrlBar(); } finally { enteringScreen = false; }
+  touchCancel();
   if(baseCanvas){ recomputeCanvasSize(); updateViewportTouchAction(); }
   renderStage();
   refreshOverlayButtons(name);
@@ -1845,7 +1870,9 @@ function recomputeCanvasSize(){
   const topbarH = document.getElementById('topbar').offsetHeight || 40;
   const ctrlbarH = document.getElementById('ctrlBar').offsetHeight || 60;
   const stageW = window.innerWidth;
-  const stageH = Math.max(120, window.innerHeight - topbarH - ctrlbarH);
+  let stageH = Math.max(120, window.innerHeight - topbarH - ctrlbarH);
+  // v142: iPadの画像調整画面は、画像の下の「次へ」と調整ボタンが隠れない大きさにする
+  if(IS_IPAD && screens[screenIdx]==='calib') stageH = Math.min(stageH, Math.round(window.innerHeight*0.55));
   let w = stageW, h = w * (state.vh/state.vw);
   if(h > stageH){ h = stageH; w = h * (state.vw/state.vh); }
   const prevCW = state.canvasW, prevCH = state.canvasH;
@@ -1914,6 +1941,7 @@ function onViewportResize(){
 const CUSTOM_ZOOM_SCREENS = new Set(['calib','mosaic','departure','markpoints','tracking','fingerentry','headentry','toeentry','blockset','blockshin','blockext','blockonset']);
 const ZOOM_MIN = 1, ZOOM_MAX = 6;
 let zoomState = { scale: 1, tx: 0, ty: 0 };
+let pinchMoved = true; // v142
 let pinchStartDist = null, pinchStartScale = 1, pinchStartMid = null, pinchStartTx = 0, pinchStartTy = 0;
 
 // v95: 現在同時に画面に触れている指の数(document全体で追跡)。markpoints画面のタップ確定を
@@ -1936,6 +1964,7 @@ function cancelPendingMarkpointsTap(){
 // 前の保留分は破棄される)。
 function scheduleTapCommit(commitFn){
   cancelPendingMarkpointsTap();
+  if(commitAtOnce){ commitFn(); return; } // v142: iPadでは、離したときに決めるので待たない
   pendingMarkpointsTapTimer = setTimeout(()=>{
     pendingMarkpointsTapTimer = null;
     if(activeTouchCount >= 2) return; // 2本指ジェスチャーだったので何もしない(ピンチ側に委ねる)
@@ -2002,6 +2031,8 @@ function setupViewportPinchZoom(){
     if(!isCustomZoomScreen()) return;
     if(e.touches.length===2){
       e.preventDefault();
+      pinchMoved = !IS_IPAD;
+      if(IS_IPAD && (touchGesture || [...e.touches].some(t=>t.touchType==='stylus' || Math.max(t.radiusX||0, t.radiusY||0)*2 > PALM_SIZE_PX))){ pinchStartDist = null; return; }
       pinchStartDist = touchDist(e.touches[0], e.touches[1]);
       pinchStartScale = zoomState.scale;
       pinchStartMid = touchMid(e.touches[0], e.touches[1]);
@@ -2016,6 +2047,9 @@ function setupViewportPinchZoom(){
       e.preventDefault();
       const dist = touchDist(e.touches[0], e.touches[1]);
       const mid = touchMid(e.touches[0], e.touches[1]);
+      if(touchGesture) return;
+      if(!pinchMoved && Math.abs(dist-pinchStartDist) < 10 && Math.hypot(mid.x-pinchStartMid.x, mid.y-pinchStartMid.y) < 10) return;
+      pinchMoved = true;
       let newScale = pinchStartScale * (dist / pinchStartDist);
       newScale = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, newScale));
       const scaleRatio = newScale / pinchStartScale;
@@ -3953,6 +3987,7 @@ function onCanvasClick(e){
   const screen = screens[screenIdx];
   if(screen==='calib'){
     // v128: 画像調整画面では、タップで台先端のx位置を指定する
+    if(IS_IPAD && lastPointerType!=='mouse') return; // v142: touchUpで決める
     setCalibEdgeFromCanvasX(canvasPos(e).x);
     return;
   }
@@ -3993,11 +4028,15 @@ function canvasPos(e){
   return { x: (e.clientX-r.left) * (state.canvasW/r.width), y: (e.clientY-r.top) * (state.canvasH/r.height) };
 }
 function onPointerDown(e){
+  lastPointerType = e.pointerType;
   if(screens[screenIdx]==='mosaic'){ if(!(e.pointerType==='mouse' && e.button!==0)) mosaicPointerDown(e); return; }
   // v131c: マウスの右・中ボタンは拡大画像の移動(setupViewportMouseZoom)用なので、座標の指定には使わない。
   if(e.pointerType==='mouse' && e.button!==0) return;
+  if(IS_IPAD && e.pointerType!=='mouse'){ touchDown(e); return; }
+  pointAt(canvasPos(e));
+}
+function pointAt(p){
   const screen = screens[screenIdx];
-  const p = canvasPos(e);
   if(screen==='markpoints'){
     if(state.markStage>=3) return;
     // v95: このpointerdown単体では、まだ1本指の単独タップか、2本指ピンチの1本目かを
@@ -4159,6 +4198,7 @@ function onPointerDown(e){
 let dragStart = null;
 function onPointerMove(e){
   if(screens[screenIdx]==='mosaic'){ mosaicPointerMove(e); return; }
+  if(touchGesture){ touchMove(e); return; }
   if(!dragTarget) return;
   const p = canvasPos(e);
   if(dragTarget==='box' && dragStart){
@@ -4168,7 +4208,138 @@ function onPointerMove(e){
     renderStage();
   }
 }
-function onPointerUp(e){ if(screens[screenIdx]==='mosaic'){ mosaicPointerUp(e); return; } dragTarget=null; dragStart=null; }
+function onPointerUp(e){ if(screens[screenIdx]==='mosaic'){ mosaicPointerUp(e); return; } touchUp(e); dragTarget=null; dragStart=null; }
+
+/* ============================================================
+   v142: iPad 用の点の指定
+   ・触れて、ずらして合わせ、離した所で決まる。触れている間は十字と拡大鏡を出す
+   ・指定した後は、画像のどこをなぞっても、選んでいる点が指の1/4だけ動く
+   ・Apple Pencil を使っている間は、指と手のひらでは点を動かさない(2本指の拡大は使える)
+============================================================ */
+const IS_IPAD = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+if(IS_IPAD) document.documentElement.classList.add('ipad');
+if(navigator.standalone) document.documentElement.classList.add('standalone');
+const TOUCH_DRAG_RATIO = 0.25, PALM_SIZE_PX = 80, PEN_LOCK_MS = 30*60*1000, HELD_MS = 250;
+let lastPointerType = '', commitAtOnce = false, adjustOpts = null;
+let touchGesture = null; // {id, pen, mode:'place'|'drag', x, y, x0, y0, t0, moved, pt, base}
+let penUsedAt = -Infinity;
+function penLocked(){ return performance.now() - penUsedAt < PEN_LOCK_MS; }
+function isPalm(e){ return e.pointerType==='touch' && Math.max(e.width||0, e.height||0) > PALM_SIZE_PX; }
+function touchDown(e){
+  const pen = e.pointerType==='pen';
+  if(pen) penUsedAt = performance.now();
+  else if(isPalm(e)) return;
+  else if(penLocked()){ watchFingerTap(e); return; }
+  const g = touchGesture;
+  if(g){
+    if(g.pen) return;
+    // 先に触れて止まっているのは手のひらとみなし、後から触れた方で指定する。動かしている途中なら続ける。
+    // ほぼ同時の2本指は拡大なので、指定をやめる。
+    if(!pen && g.moved) return;
+    const held = performance.now() - g.t0 > HELD_MS;
+    touchCancel();
+    if(!pen && !held) return;
+  }
+  const opts = adjustOpts, pt = opts && opts.pickPoint();
+  const mode = (screens[screenIdx]==='calib' || tapStage()) ? 'place' : pt ? 'drag' : null;
+  if(!mode) return;
+  if(state.isPlaying) pausePlayback();
+  touchGesture = { id:e.pointerId, pen, mode, x:e.clientX, y:e.clientY, x0:e.clientX, y0:e.clientY, t0:performance.now(), moved:false,
+    pt: mode==='drag' ? pt : null, base: mode==='drag' ? {x:pt.x, y:pt.y} : null };
+  try{ overlayCanvas.setPointerCapture(e.pointerId); }catch(_){}
+  drawTouchGesture();
+}
+let touchDrawPending = false;
+function touchMove(e){
+  const g = touchGesture;
+  if(!g || e.pointerId!==g.id) return;
+  g.x = e.clientX; g.y = e.clientY;
+  if(Math.hypot(g.x-g.x0, g.y-g.y0) > 4) g.moved = true;
+  if(g.mode==='drag' && g.moved){
+    const k = state.canvasW / overlayCanvas.getBoundingClientRect().width * TOUCH_DRAG_RATIO;
+    g.pt.x = g.base.x + (g.x-g.x0)*k; g.pt.y = g.base.y + (g.y-g.y0)*k;
+  }
+  if(touchDrawPending) return;
+  touchDrawPending = true;
+  requestAnimationFrame(()=>{ touchDrawPending = false; drawTouchGesture(); });
+}
+function touchUp(e){
+  const g = touchGesture;
+  if(!g || e.pointerId!==g.id) return;
+  if(e.type==='pointercancel'){ touchCancel(); return; }
+  if(g.pen) penUsedAt = performance.now();
+  const p = canvasPos(e);
+  touchGesture = null; hideLoupe();
+  if(g.mode==='drag'){ renderStage(); return; }
+  if(p.x<0 || p.y<0 || p.x>state.canvasW || p.y>state.canvasH){ renderStage(); return; } // 画像の外で離したら、やめる
+  if(screens[screenIdx]==='calib'){ setCalibEdgeFromCanvasX(p.x); return; }
+  commitAtOnce = true;
+  try { pointAt(p); } finally { commitAtOnce = false; }
+}
+function touchCancel(){
+  const g = touchGesture;
+  if(!g) return;
+  touchGesture = null; hideLoupe();
+  if(g.mode==='drag'){ g.pt.x = g.base.x; g.pt.y = g.base.y; }
+  if(!enteringScreen) redrawForTouch();
+}
+function redrawForTouch(){ if(screens[screenIdx]==='calib') redrawCalibScreen(); else renderStage(); }
+function drawTouchGesture(){
+  const g = touchGesture;
+  if(!g) return;
+  redrawForTouch();
+  const p = g.mode==='drag' ? g.pt : canvasPos({clientX:g.x, clientY:g.y});
+  if(g.mode==='place') drawPoint(p, 'rgba(255,255,255,0.9)', '');
+  drawLoupe(p, g);
+}
+const LOUPE_PX = 180, LOUPE_ZOOM = 3;
+function hideLoupe(){ const c = document.getElementById('loupe'); if(c) c.style.display = 'none'; }
+function drawLoupe(p, g){
+  let c = document.getElementById('loupe');
+  if(!c){ c = document.createElement('canvas'); c.id = 'loupe'; c.width = c.height = LOUPE_PX*2; document.body.appendChild(c); }
+  const r = overlayCanvas.getBoundingClientRect(), scale = r.width/state.canvasW, half = LOUPE_PX/2;
+  const x = r.left + p.x*scale, y = r.top + p.y*scale;
+  // 点の上に出す。上に場所がないとき、または指と重なるときは横に出す
+  let cx = x, cy = y - half - 50;
+  if(cy - half < 0 || (g.mode==='drag' && Math.hypot(g.x-cx, g.y-cy) < half + 30)){
+    cy = Math.max(half + 4, y); cx = x + (x < window.innerWidth/2 ? 1 : -1)*(half + 60);
+    if(g.mode==='drag' && Math.hypot(g.x-cx, g.y-cy) < half + 30) cx = 2*x - cx;
+  }
+  cx = Math.max(half + 4, Math.min(window.innerWidth - half - 4, cx));
+  c.style.left = (cx-half)+'px'; c.style.top = (cy-half)+'px'; c.style.display = 'block';
+  const src = LOUPE_PX/(LOUPE_ZOOM*scale)*state.dpr, k = c.getContext('2d');
+  k.fillStyle = '#000'; k.fillRect(0,0,c.width,c.height);
+  k.drawImage(baseCanvas, p.x*state.dpr - src/2, p.y*state.dpr - src/2, src, src, 0, 0, c.width, c.height);
+  const m = LOUPE_PX;
+  [['rgba(0,0,0,0.6)',5],['#ffd23f',2]].forEach(([color,w])=>{
+    k.strokeStyle = color; k.lineWidth = w; k.beginPath();
+    k.moveTo(m-60,m); k.lineTo(m-8,m); k.moveTo(m+8,m); k.lineTo(m+60,m);
+    k.moveTo(m,m-60); k.lineTo(m,m-8); k.moveTo(m,m+8); k.lineTo(m,m+60); k.stroke();
+  });
+}
+// Pencil を使った後に指で軽く押したら、指でも指定できるようにするボタンを出す(手のひらを置いただけでは出さない)
+function watchFingerTap(e){
+  if(touchGesture || performance.now()-penUsedAt < 1500 || !(tapStage() || adjustOpts || screens[screenIdx]==='calib')) return;
+  const t = performance.now();
+  const up = (u)=>{
+    if(u.pointerId!==e.pointerId) return;
+    window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+    if(u.type==='pointerup' && performance.now()-t < 300 && Math.hypot(u.clientX-e.clientX, u.clientY-e.clientY) < 10) showPenNotice();
+  };
+  window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+}
+let penNoticeTimer = null;
+function showPenNotice(){
+  let n = document.getElementById('penNotice');
+  if(!n){
+    n = document.createElement('div'); n.id = 'penNotice';
+    n.appendChild(document.createTextNode('点の指定はPencilで受け付けています'));
+    n.appendChild(makeBtn('指でも指定する', '', ()=>{ penUsedAt = -Infinity; n.style.display = 'none'; }));
+    document.body.appendChild(n);
+  }
+  n.style.display = 'flex';
+  clearTimeout(penNoticeTimer); penNoticeTimer = setTimeout(()=>{ n.style.display = 'none'; }, 4000);
+}
 function dist(a,b){ return Math.hypot(a.x-b.x, a.y-b.y); }
 
 /* ============================================================
@@ -5064,7 +5235,35 @@ function renderStage(){
 /* ============================================================
    CONTROL BARS PER SCREEN
 ============================================================ */
+// v142: 点を指定している間も、次に出る操作ボタンの場所を先に空けておく。
+// 以前は、点を指定した直後にボタンが現れて画像が動き、指定した点がずれたように見えていた。
+// 高さの足りない画面(横向きのスマホなど)では画像が小さくなりすぎるので、従来どおりにする。
+const TAP_STAGES = { // 画面: [段階を持つstateの名前, 指定の最初の段階, 調整の段階]
+  markpoints:['markStage',0,3], tracking:['trackingStage',1,2], fingerentry:['fingerStage',1,4],
+  headentry:['headEntryStage',1,3], toeentry:['toeEntryStage',1,2],
+  blockset:['blockSetStage',1,9], blockshin:['blockShinStage',1,7], blockext:['blockExtStage',1,6]
+};
+let enteringScreen = false;
+function tapStage(){
+  const t = TAP_STAGES[screens[screenIdx]];
+  return t && state[t[0]]>=t[1] && state[t[0]]<t[2] ? t : null;
+}
 function renderCtrlBar(){
+  const bar = document.getElementById('ctrlBar');
+  const before = bar.offsetHeight, tap = tapStage(), tall = window.innerHeight >= 600;
+  adjustOpts = null;
+  if(tap && tall){
+    const keep = state[tap[0]];
+    state[tap[0]] = tap[2];
+    try { renderCtrlBarContent(); } finally { state[tap[0]] = keep; }
+  } else renderCtrlBarContent();
+  bar.classList.toggle('reserving', !!(tap && tall));
+  if(tap) adjustOpts = null;
+  if(!enteringScreen && baseCanvas && tall && TAP_STAGES[screens[screenIdx]] && bar.offsetHeight !== before){
+    recomputeCanvasSize(); renderStage();
+  }
+}
+function renderCtrlBarContent(){
   const bar = document.getElementById('ctrlBar');
   bar.innerHTML='';
   const screen = screens[screenIdx];
@@ -5571,23 +5770,27 @@ function buildFrameConfirmCtrlBar(bar, confirmLabel, onConfirm, range){
 // opts: { targets:[[key,label],...], getAdjustTarget, setAdjustTarget, pickPoint,
 //         onRedo, confirmLabel, onConfirm }
 function buildAdjustCtrlBar(bar, opts){
+  adjustOpts = opts; // v142: 画像をなぞって動かす点を知るため
   const { targets, getAdjustTarget, setAdjustTarget, pickPoint, onRedo, confirmLabel, onConfirm, onFrameRedo } = opts;
   // v120d: 座標を上に動かす▲ボタンと「次へ：〜」ボタンが近く、誤って「次へ」を押してしまう
   // ことがあったため、opts.confirmGapPx(px)が指定された画面では、両者の間に空きを入れる。
   const confirmGapPx = opts.confirmGapPx || 0;
 
   const confirmRow = document.createElement('div');
+  confirmRow.className = 'adjConfirm';
   confirmRow.style.display = 'flex'; confirmRow.style.flexBasis = '100%';
   confirmRow.style.justifyContent = 'flex-end';
   confirmRow.appendChild(makeBtn(confirmLabel, 'primary', onConfirm));
   bar.appendChild(confirmRow);
   if(confirmGapPx > 0){
     const confirmGap = document.createElement('div');
+    confirmGap.className = 'adjGap';
     confirmGap.style.flexBasis = '100%'; confirmGap.style.height = confirmGapPx+'px';
     bar.appendChild(confirmGap);
   }
 
   const adjustRow = document.createElement('div');
+  adjustRow.className = 'adjMove';
   adjustRow.style.display = 'flex'; adjustRow.style.flexBasis = '100%';
   adjustRow.style.justifyContent = 'center'; adjustRow.style.alignItems = 'center';
   adjustRow.style.gap = '22px';
@@ -5615,10 +5818,12 @@ function buildAdjustCtrlBar(bar, opts){
   bar.appendChild(adjustRow);
 
   const safetyGap = document.createElement('div');
+  safetyGap.className = 'adjGap';
   safetyGap.style.flexBasis = '100%'; safetyGap.style.height = '18px';
   bar.appendChild(safetyGap);
 
   const selectRow = document.createElement('div');
+  selectRow.className = 'adjSelect';
   selectRow.style.display = 'flex'; selectRow.style.flexBasis = '100%';
   selectRow.style.flexWrap = 'wrap'; selectRow.style.gap = '6px';
   targets.forEach(([key,label])=>{
@@ -5641,6 +5846,7 @@ function buildAdjustCtrlBar(bar, opts){
     renderCtrlBar();
   });
   const toggleCol = document.createElement('div');
+  toggleCol.className = 'adjToggles';
   toggleCol.style.cssText = 'display:flex;flex-direction:column;gap:6px;align-items:flex-end;margin-left:auto;';
   toggleCol.appendChild(fineToggle);
   toggleCol.appendChild(reticleToggle);
@@ -6299,23 +6505,26 @@ function buildMosaicCtrlBar(bar){
   }));
 }
 // ポインタ操作(onPointerDown/Move/Upから呼ぶ)。2本指(ピンチ)のときは範囲指定しない。
+// v142: iPadのPencilなら、手のひらが触れていても範囲を指定できる
+function mosaicMultiTouch(e){ return activeTouchCount>=2 && !(IS_IPAD && e.pointerType==='pen'); }
 function mosaicPointerDown(e){
-  if(activeTouchCount>=2) return;
+  if(IS_IPAD && mosaicDrag && mosaicDrag.pen) return;
+  if(mosaicMultiTouch(e)) return;
   const p = canvasPos(e);
-  mosaicDrag = { p0:p, p1:p, pointerId:e.pointerId };
+  mosaicDrag = { p0:p, p1:p, pointerId:e.pointerId, pen:e.pointerType==='pen' };
   try{ overlayCanvas.setPointerCapture(e.pointerId); }catch(_){}
 }
 function mosaicPointerMove(e){
-  if(!mosaicDrag) return;
-  if(activeTouchCount>=2){ mosaicDrag = null; renderStage(); return; }
+  if(!mosaicDrag || (IS_IPAD && e.pointerId!==mosaicDrag.pointerId)) return;
+  if(mosaicMultiTouch(e)){ mosaicDrag = null; renderStage(); return; }
   mosaicDrag.p1 = canvasPos(e);
   renderMosaicScreen();
 }
 function mosaicPointerUp(e){
-  if(!mosaicDrag) return;
+  if(!mosaicDrag || (IS_IPAD && e.pointerId!==mosaicDrag.pointerId)) return;
   const d = mosaicDrag; mosaicDrag = null;
   try{ overlayCanvas.releasePointerCapture(d.pointerId); }catch(_){}
-  if(activeTouchCount>=2){ renderStage(); return; }
+  if(mosaicMultiTouch(e)){ renderStage(); return; }
   const p1 = canvasPos(e);
   // 小さすぎるドラッグ(誤タップ)は無視
   if(Math.abs(p1.x-d.p0.x) < 4 || Math.abs(p1.y-d.p0.y) < 4){ renderStage(); return; }
