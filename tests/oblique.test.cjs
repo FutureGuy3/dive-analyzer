@@ -99,6 +99,15 @@ async function run(browser, ipad) {
   await page.locator('[data-quad="1"]').click(); if (await js('quadActive') !== 1) await page.locator('[data-quad="1"]').click();
   const before = await js('state.quad.pts[1].x'); await page.locator('#quadNudge button').nth(1).click(); await page.locator('#quadNudge button').nth(0).click(); near(await js('state.quad.pts[1].x'), before, 0.01, '微調整の往復');
   assert.match(await page.locator('#quadStatus').textContent(), /真横から(29|30|31)°\(進行方向の側から\)、台先端の高さ\(検算\) 0\.7[3-7]m/); await shot('3-quad');
+  // 切り抜いた動画のように4点が長方形として合わないときは、理由を出す。線は照準どうしを結んだまま
+  const good = await js('JSON.stringify(state.quad.pts)');
+  for (const dy of [0, 45]) {
+    await js(`state.quad.pts=${good}; state.quad.pts[0].y+=${dy}; redrawCalibScreen()`);
+    const text = await page.locator('#quadStatus').textContent(); assert.equal(/切り抜き/.test(text), dy > 0, text);
+    const alpha = await js(`(()=>{const m=(a,b)=>rawToCanvas({x:(a.x+b.x)/2,y:(a.y+b.y)/2}),P=state.quad.pts;return [[0,2],[2,3],[3,1],[1,0]].map(([i,j])=>{const p=m(P[i],P[j]),d=overlayCtx.getImageData(p.x*state.dpr-2,p.y*state.dpr-2,5,5).data;return Math.max(...d.filter((v,k)=>k%4===3))})})()`);
+    assert(alpha.every((a) => a > 60), `${name} ${dy} 線: ${alpha}`); if (dy) await shot('3b-misfit');
+  }
+  await js(`state.quad.pts=${good}; redrawCalibScreen()`);
   await next.click(); await screen('departure'); assert.equal(dialogs.length, 0, dialogs.join());
   await go(DEP); await button('離台').click(); await screen('markpoints'); await tap(at(DEP)); await shot('4-com'); await button('確定').click();
   await screen('fingerentry'); await go(FIN); await button('指先着水').click(); await tap(at(FIN)); await button('確定').click(); await screen('result');

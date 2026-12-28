@@ -923,7 +923,7 @@ function oneMArrowStr(){
 // (DIVE EXPLORER側で「新しい方の説明文を優先する」判定に使う想定だったが、この値が
 // 当てにならないと判定自体が機能しない)。ここに一箇所だけ定義し、バージョンを
 // 上げるたびにここだけ更新すればよいようにする。
-const APP_VERSION = 'v146';
+const APP_VERSION = 'v147';
 { // v140c: 版名の表示(動画読込画面の下端)と、PCでタイトルにマウスを乗せたときの表示
   const el = document.getElementById('appVersionLabel'); if(el) el.textContent = 'DIVE ANALYZER ' + APP_VERSION;
   const t = document.querySelector('#topbar .title'); if(t) t.title = 'DIVE ANALYZER ' + APP_VERSION;
@@ -1023,19 +1023,31 @@ function obliqueCanvas(X, Z, away){ const c = quadCamera(), p = c.why ? null : c
 // 校正の確かさ。台先端の高さと位置は、校正に使っていないので検算になる
 function obliqueCheck(){
   const c = quadCamera();
-  if(c.why) return { why:c.why, warn:[] };
+  if(c.why) return { why:c.why+(c.noCamera ? '。'+QUAD_CROP_HINT : ''), warn:[] };
   const warn = [], e = state.edgeRawPt ? c.toMeters(state.edgeRawPt) : null, d = quadDiagonalWarning(state.quad);
   if(d) warn.push(d);
-  if(c.residual*1920/state.vw > 5) warn.push('4点が長方形として合いません(ずれ '+c.residual.toFixed(1)+'px)。点の位置と、距離・幅を確かめてください');
+  if(quadMisfit(c)) warn.push('4点が '+state.quad.L+'m × '+state.quad.W+'m の長方形として合いません(ずれ '+c.residual.toFixed(1)+'px)。このままでは速度や距離が正しく出ません。'+QUAD_CROP_HINT);
   if(e && Math.abs(e.Z - blockHeightM()) > 0.05) warn.push('台先端の高さが '+e.Z.toFixed(2)+'m と計算され、入力の '+blockHeightM().toFixed(2)+'m と違います');
   if(e && Math.abs(e.X) > 0.15) warn.push('台先端が壁から '+e.X.toFixed(2)+'m の位置と計算されました。4点か、泳者の位置を確かめてください');
   return { cam:c, edge:e, warn };
 }
 function obliqueAngleText(a){ return Math.abs(a).toFixed(0)+'°'+(Math.abs(a) < 0.5 ? '' : a>0 ? '(進行方向の側から)' : '(スタート台の側から)'); }
+// 4点が、入力した距離・幅の長方形として合わない(1920px換算で5pxを超えるずれ)
+function quadMisfit(c){ return c.residual*1920/state.vw > 5; }
+const QUAD_CROP_HINT = '点と距離・幅が正しいときは、切り抜き・拡大・手ぶれ補正などの加工をした動画の可能性があります。加工していない元の動画を使ってください';
 // 四角形・泳者の下の水面・台の高さの線
+// v147: 四角形は、指定した点をそのまま結ぶ。以前は計算し直した長方形を描いていたため、4点が合わない動画では
+// 線が照準からずれて見えた。白い線は計算から描くので、合わないときは出さない。
 function drawObliqueGuides(){
   const c = quadCamera(), q = state.quad;
-  if(c.why) return;
+  if(q.pts.every(isXYPoint)){
+    overlayCtx.save();
+    overlayCtx.lineWidth = Math.max(0.8, 1/state.dpr); overlayCtx.strokeStyle = 'rgba(255,210,63,0.6)';
+    overlayCtx.beginPath();
+    [0,2,3,1].forEach((k,i)=>{ const p = rawToCanvas(q.pts[k]); if(i===0) overlayCtx.moveTo(p.x, p.y); else overlayCtx.lineTo(p.x, p.y); });
+    overlayCtx.closePath(); overlayCtx.stroke(); overlayCtx.restore();
+  }
+  if(c.why || quadMisfit(c)) return;
   const lane = q.Y!=null ? q.Y : q.W/2, far = q.L;
   const line = (pts, color)=>{
     pts = pts.map(a=>obliqueCanvas(...a));
@@ -1046,7 +1058,6 @@ function drawObliqueGuides(){
   };
   overlayCtx.save();
   overlayCtx.lineWidth = Math.max(0.8, 1/state.dpr);
-  line([[0,0,0],[0,0,q.W],[far,0,q.W],[far,0,0],[0,0,0]], 'rgba(255,210,63,0.6)');
   line([[0,0,lane],[far,0,lane]], 'rgba(255,255,255,0.7)');
   line([[0,0,lane],[0,blockHeightM(),lane],[far,blockHeightM(),lane]], 'rgba(255,255,255,0.4)');
   overlayCtx.restore();
