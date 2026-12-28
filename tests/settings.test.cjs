@@ -145,9 +145,42 @@ async function obliqueCase(browser) {
   await set({ L: 4 }); await button('離台').click(); await screen('markpoints'); await button('フレーム選び直し').click(); await screen('departure'); await set({ direction: 'right' }); await screen('calib'); await set({ direction: 'left' }); await page.locator('#backBtn').click(); await screen('result'); await page.waitForTimeout(400); right(await result(), '選び直しの途中');
   console.log('ok   斜め: スタート方向・四角形の寸法');
 }
+// 斜め: 切り抜いた動画(レンズの中心が画面の右外)。読み込んだ後に「切り抜き・拡大した動画」をオンにする
+async function cropCase(browser) {
+  const u = await open(browser, 'crop', { width: 820, height: 1180 }), { page, js, dialogs, screen, button, go, tap, shot, set, result } = u;
+  const CX = 1450, yaw = Math.atan((CX - 640) / F), turn = ([a, b, c]) => [a * Math.cos(yaw) + b * Math.sin(yaw), b * Math.cos(yaw) - a * Math.sin(yaw), c];
+  const z2 = unit(turn([AIM[0] - C[0], AIM[1] - C[1], AIM[2] - C[2]])), x2 = unit([z2[1], -z2[0], 0]), y2 = [z2[1] * x2[2] - z2[2] * x2[1], z2[2] * x2[0] - z2[0] * x2[2], z2[0] * x2[1] - z2[1] * x2[0]];
+  const cut = (...P) => { const q = [x2, y2, z2].map((v) => v.reduce((t, w, i) => t + w * (P[i] - C[i]), 0)); return [CX + F * q[0] / q[2], 360 + F * q[1] / q[2]]; };
+  const points = [cut(0, W, 0), cut(0, 0, 0), cut(L, W, 0), cut(L, 0, 0), cut(0, LANE, 0.75)], body = (f) => { const p = swim(f); return cut(p[0] - EDGE_X, p[1], p[2]); };
+  assert([...points, body(DEP), body(FIN)].every(([a, b]) => a > 0 && a < 1280 && b > 0 && b < 720), JSON.stringify(points));
+  await button('簡易').click(); await button('斜め').click(); await page.fill('#quadLInput', String(L)); await page.fill('#quadWInput', String(W)); assert(!await page.locator('#quadCropInput').isChecked());
+  await page.setInputFiles('#fileInput', sideVideo); await screen('calib'); for (const p of points) await tap(p);
+  // オフ: 4点が合わないことと、直し方だけを出す(台の高さの警告は、点では直らないので出さない)
+  const status = () => page.locator('#quadStatus').textContent(); assert.match(await status(), /長方形として合いません.*「切り抜き・拡大した動画」をオン/); assert.doesNotMatch(await status(), /入力の|検算/); await shot('1-off');
+  await page.locator('#calibNextRow').getByRole('button', { name: NEXT }).click(); await screen('departure'); assert.match(dialogs.pop(), /長方形として/);
+  await go(DEP); await button('離台').click(); await screen('markpoints'); await tap(body(DEP)); await button('確定').click(); await screen('fingerentry'); await go(FIN); await button('指先着水').click(); await tap(body(FIN)); await button('確定').click(); await screen('result'); await page.waitForTimeout(400);
+  const off = await result(); assert(Math.abs(off.Vh - TRUE.Vh) > 0.3, `オフの速度 ${off.Vh}`); assert(!('quadCrop' in off));
+  // オン: 結果だけが計算し直される
+  await set({ crop: true }); assert.equal(await js('screens[screenIdx]'), 'result'); const on = await result();
+  near(on.Vh, TRUE.Vh, 0.25, '切り抜き 水平速度'); near(on.v0, TRUE.v0, 0.15, '切り抜き 落下速度'); near(on.h0_ref, TRUE.h0, 0.04, '切り抜き 高さ'); near(on.totalDist, TRUE.Vh * T + TRUE.off, 0.1, '切り抜き 飛距離'); assert.deepEqual(on.quadWarn, []); await shot('2-on');
+  const html = await u.save(), p = JSON.parse(fs.readFileSync(html, 'utf8').match(/id="da-export-data">([\s\S]*?)<\/script>/)[1]);
+  assert(p.resultCopyLines.includes('切り抜き動画として校正: はい')); assert(!p.resultCopyLines.some((l) => l.includes('検算')));
+  await button('やり直し▲').click(); await button('四角形').click(); await screen('calib'); assert.match(await status(), /切り抜きした動画として計算/); await shot('3-calib');
+  // 台の高さは計算に使うので、変えると結果も変わる。やめて戻っても設定は残る
+  await page.locator('#backBtn').click(); await screen('result'); await page.waitForTimeout(300); near((await result()).Vh, on.Vh, 1e-6, '戻る');
+  // オフの設定から読み込んでも、html の設定で計算する
+  await js("saveSettingsPatch({quadDims:{L:4,W:2.5}}); resetStateForNewVideo()"); await screen('upload'); await js("setHtmlCoordMode('saved')");
+  const chooser = page.waitForEvent('filechooser'); await page.setInputFiles('#htmlResumeFileInput', html); await (await chooser).setFiles(sideVideo); await screen('result'); await page.waitForTimeout(400); near((await result()).Vh, on.Vh, 0.001, '読み込み後');
+  await set({ crop: false }); near((await result()).Vh, off.Vh, 0.001, 'オフに戻す');
+  // 動画読込画面で先にオンにする。次の動画にも引き継ぐ。台先端を置くまでは警告しない
+  await js("resetStateForNewVideo(); setAnalysisMode('simple'); setCameraMode('oblique')"); await page.locator('#quadCropInput').check(); await shot('4-upload'); await page.setInputFiles('#fileInput', sideVideo); await screen('calib');
+  await js('state.quad.pts=[null,null,null,null]; state.edgeRawPt=null; quadActive=0; redrawCalibScreen()'); for (const q of points.slice(0, 4)) await tap(q); assert.doesNotMatch(await status(), /⚠/); await tap(points[4]); assert.match(await status(), /切り抜きした動画として計算/); assert.doesNotMatch(await status(), /⚠/);
+  await js('resetStateForNewVideo()'); assert(await page.locator('#quadCropInput').isChecked());
+  console.log(`ok   切り抜き: 水平速度 オフ ${off.Vh.toFixed(2)} → オン ${on.Vh.toFixed(2)}(正解 ${TRUE.Vh})`);
+}
 (async () => {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const browser = await chromium.launch();
-  try { await Promise.all([sideCase(browser), obliqueCase(browser)]); }
+  try { await Promise.all([sideCase(browser), obliqueCase(browser), cropCase(browser)]); }
   finally { await browser.close(); server.close(); fs.rmSync(TMP, { recursive: true, force: true }); }
 })().catch((e) => { console.error(e); process.exit(1); });
