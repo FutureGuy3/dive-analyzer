@@ -332,6 +332,10 @@ startGate({ appName: 'DIVE ANALYZER', require: 'admin', accountSlot: '#screen-up
   .ipad body{-webkit-user-select:none;-webkit-touch-callout:none;}
   .ipad input,.ipad textarea{-webkit-user-select:text;user-select:text;}
   .ipad.standalone #topbar{padding-top:calc(6px + max(24px, env(safe-area-inset-top)));}
+  #dropHint{display:none;font-size:12px;color:var(--sub);margin-top:-4px;}
+  @media (hover:hover) and (pointer:fine){ #dropHint{display:block;} }
+  #dropOverlay{position:fixed;inset:8px;z-index:400;pointer-events:none;display:none;align-items:center;justify-content:center;text-align:center;border:3px dashed var(--accent2);border-radius:14px;background:rgba(0,0,0,0.88);color:var(--accent2);font-size:18px;font-weight:700;}
+  #dropOverlay.show{display:flex;}
   #backBtn{white-space:nowrap;}
   #topbar .topRight{display:flex;align-items:center;gap:6px;}
   #settingsBtn{background:none;border:1px solid var(--line);border-radius:8px;color:var(--text);font-size:13px;min-width:40px;min-height:36px;padding:4px 8px;white-space:nowrap;}
@@ -468,6 +472,7 @@ startGate({ appName: 'DIVE ANALYZER', require: 'admin', accountSlot: '#screen-up
       <button class="uploadBtn" onclick="document.getElementById('fileInput').click()">動画を選択</button>
       <button type="button" id="uploadOptsToggleBtn" class="btn small" style="padding:10px 14px;" aria-expanded="false" onclick="toggleUploadOptsPanel()">▼</button>
     </div>
+    <div id="dropHint">動画をこの画面にドラッグ＆ドロップしても選べます</div>
     <div id="uploadFpsSummary" style="font-size:13px;color:var(--sub);font-family:var(--mono);margin-top:-6px;"></div>
     <!-- v136b: HTML読み込み後、そのHTMLを作成したときの動画ファイル名をここに表示する -->
     <div id="importedVideoName" style="display:none;margin:6px 0;padding:6px 10px;border-radius:8px;background:rgba(255,200,40,0.12);border:1px solid rgba(255,200,40,0.5);font-size:13px;line-height:1.5;word-break:break-all;"></div>
@@ -918,7 +923,7 @@ function oneMArrowStr(){
 // (DIVE EXPLORER側で「新しい方の説明文を優先する」判定に使う想定だったが、この値が
 // 当てにならないと判定自体が機能しない)。ここに一箇所だけ定義し、バージョンを
 // 上げるたびにここだけ更新すればよいようにする。
-const APP_VERSION = 'v145';
+const APP_VERSION = 'v146';
 { // v140c: 版名の表示(動画読込画面の下端)と、PCでタイトルにマウスを乗せたときの表示
   const el = document.getElementById('appVersionLabel'); if(el) el.textContent = 'DIVE ANALYZER ' + APP_VERSION;
   const t = document.querySelector('#topbar .title'); if(t) t.title = 'DIVE ANALYZER ' + APP_VERSION;
@@ -1816,6 +1821,41 @@ function describeVideoError(err){
   const hint = MEDIA_ERR_HINTS[err.code] || '原因不明のエラーです。別の動画ファイルでお試しください。';
   return '動画を読み込めませんでした（'+name+'）。\n'+hint;
 }
+
+/* v146: 動画読込画面へのドラッグ＆ドロップ。ボタンで選んだときと同じ処理(change)に渡す。
+   html を落としたら「HTML読み込み」と同じ。ほかの画面では受け付けない(ブラウザがファイルを開いて、
+   分析中の内容が消えるのを防ぐため、どの画面でも既定の動作は止める)。 */
+(function(){
+  const overlay = document.createElement('div');
+  overlay.id = 'dropOverlay'; overlay.textContent = 'ここにドロップして動画を読み込み';
+  document.body.appendChild(overlay);
+  const hasFiles = (e)=> !!e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+  // ログイン前(bodyが非表示)と、動画の読み込み中も受け付けない
+  const ready = ()=> screens[screenIdx]==='upload' && document.body.style.display!=='none' && !document.querySelector('#screen-upload .uploadBtn').disabled;
+  let hideTimer = null;
+  const hide = ()=>{ clearTimeout(hideTimer); overlay.classList.remove('show'); };
+  const over = (e)=>{
+    if(!hasFiles(e)) return;
+    e.preventDefault();
+    const ok = ready();
+    e.dataTransfer.dropEffect = ok ? 'copy' : 'none';
+    overlay.classList.toggle('show', ok);
+    clearTimeout(hideTimer); hideTimer = setTimeout(hide, 600); // dragoverが途切れたら(画面の外へ出た・やめた)消す
+  };
+  window.addEventListener('dragenter', over);
+  window.addEventListener('dragover', over);
+  window.addEventListener('drop', (e)=>{
+    if(!hasFiles(e)) return;
+    e.preventDefault(); hide();
+    const files = e.dataTransfer.files;
+    if(!ready() || !files.length) return;
+    if(files.length>1){ alert('ファイルは1つずつドロップしてください。'); return; }
+    const isHtml = /\.html?$/i.test(files[0].name) || files[0].type==='text/html';
+    const input = document.getElementById(isHtml ? 'htmlResumeFileInput' : 'fileInput');
+    input.files = files;
+    input.dispatchEvent(new Event('change', {bubbles:true}));
+  });
+})();
 
 document.getElementById('fileInput').addEventListener('change', e=>{
   const f = e.target.files[0];
