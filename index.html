@@ -332,6 +332,21 @@ startGate({ appName: 'DIVE ANALYZER', require: 'admin', accountSlot: '#screen-up
   .ipad body{-webkit-user-select:none;-webkit-touch-callout:none;}
   .ipad input,.ipad textarea{-webkit-user-select:text;user-select:text;}
   .ipad.standalone #topbar{padding-top:calc(6px + max(24px, env(safe-area-inset-top)));}
+  #backBtn{white-space:nowrap;}
+  #topbar .topRight{display:flex;align-items:center;gap:6px;}
+  #settingsBtn{background:none;border:1px solid var(--line);border-radius:8px;color:var(--text);font-size:13px;min-width:40px;min-height:36px;padding:4px 8px;white-space:nowrap;}
+  .ipad #settingsBtn{min-height:44px;min-width:44px;font-size:14px;}
+  #settingsDialog{position:fixed;inset:0;z-index:300;background:rgba(0,0,0,0.7);display:flex;padding:16px;overflow-y:auto;}
+  #settingsDialog .panel{margin:auto;width:100%;max-width:420px;box-sizing:border-box;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;display:flex;flex-direction:column;gap:10px;font-size:14px;line-height:1.6;}
+  #settingsDialog .row{display:flex;align-items:center;justify-content:space-between;gap:12px;}
+  #settingsDialog .row label{color:var(--sub);font-size:13px;}
+  #settingsDialog .row input:not([type=checkbox]),#settingsDialog .row select{width:104px;box-sizing:border-box;min-height:38px;padding:6px;font-size:16px;text-align:center;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;}
+  #settingsDialog .row input[type=checkbox]{width:22px;height:22px;}
+  #settingsDialog .row :disabled{opacity:.45;}
+  #settingsDialog .note{font-size:12.5px;color:var(--sub);white-space:pre-line;}
+  #settingsDialog .err{font-size:13px;color:var(--danger);}
+  #settingsDialog .btns{display:flex;justify-content:flex-end;gap:10px;margin-top:4px;}
+  @media (max-width:520px){ #settingsBtn span, #topbar .titleBy{display:none;} }
   .ipad #backBtn{min-width:88px;min-height:44px;font-size:16px;text-align:left;}
   .ipad .btn,.ipad .copyBtn,.ipad .segBtns button{min-height:44px;min-width:44px;font-size:14px;}
   .ipad .ovGroup button{min-height:44px;min-width:44px;}
@@ -365,7 +380,10 @@ startGate({ appName: 'DIVE ANALYZER', require: 'admin', accountSlot: '#screen-up
   <div id="topbar">
     <button id="backBtn" onclick="goBack()">◀ 戻る</button>
     <div class="title"><span class="titleMain">DIVE ANALYZER</span> <span class="titleBy">by HWTECH</span></div>
-    <div class="stepBadge" id="stepBadge">1 / 7 動画読み込み</div>
+    <div class="topRight">
+      <button id="settingsBtn" type="button" aria-label="設定を変更" title="設定を変更" style="display:none;" onclick="openSettingsDialog()">⚙<span> 設定</span></button>
+      <div class="stepBadge" id="stepBadge">1 / 7 動画読み込み</div>
+    </div>
   </div>
 
   <!-- SCREEN 0: upload -->
@@ -900,7 +918,7 @@ function oneMArrowStr(){
 // (DIVE EXPLORER側で「新しい方の説明文を優先する」判定に使う想定だったが、この値が
 // 当てにならないと判定自体が機能しない)。ここに一箇所だけ定義し、バージョンを
 // 上げるたびにここだけ更新すればよいようにする。
-const APP_VERSION = 'v144';
+const APP_VERSION = 'v145';
 { // v140c: 版名の表示(動画読込画面の下端)と、PCでタイトルにマウスを乗せたときの表示
   const el = document.getElementById('appVersionLabel'); if(el) el.textContent = 'DIVE ANALYZER ' + APP_VERSION;
   const t = document.querySelector('#topbar .title'); if(t) t.title = 'DIVE ANALYZER ' + APP_VERSION;
@@ -1428,6 +1446,12 @@ function remapCanvasCoords(oldCW, oldCH){
     dy: state.transform.dy * state.canvasH/oldCH
   });
   statePointKeys().forEach(k=>{ state[k] = rawToCanvas(canvasToRaw(state[k], gOld), gNew); });
+  // v145: 「戻る」で復元するために控えてある点も換算する。以前は換算していなかったため、控えた後に
+  // 画像の表示の大きさが変わると、戻ったときに点の位置と計算結果がずれていた。
+  const conv = (o)=>{ if(o) Object.keys(o).forEach(k=>{ if(isXYPoint(o[k])) o[k] = rawToCanvas(canvasToRaw(o[k], gOld), gNew); }); };
+  [departReviewBackup, trackingReviewBackup, upgradeBackup].forEach(conv);
+  if(blockReviewBackup) blockReviewBackup.snap.forEach(p=>{ const o = {v:p[1]}; conv(o); p[1] = o.v; });
+  if(calibReturnBackup){ calibReturnBackup.transform.dx *= state.canvasW/oldCW; calibReturnBackup.transform.dy *= state.canvasH/oldCH; }
   state.transform.dx = gNew.dx; state.transform.dy = gNew.dy;
   if(state.edgePt) syncEdgePtFromRaw();
 }
@@ -1652,6 +1676,7 @@ function showScreen(name){
   });
   document.getElementById('stepBadge').textContent = getStepLabels()[screenIdx];
   document.getElementById('backBtn').style.visibility = (screenIdx===0)?'hidden':'visible';
+  document.getElementById('settingsBtn').style.display = (screenIdx===0 || trimAlignMode || name==='mosaic') ? 'none' : ''; // v145
   enteringScreen = true;
   try { renderCtrlBar(); } finally { enteringScreen = false; }
   touchCancel();
@@ -1682,6 +1707,11 @@ function goBack(){
       Object.assign(state.transform, calibReturnBackup.transform);
       state.edgeRawPt = calibReturnBackup.edgeRawPt;
       if(calibReturnBackup.quad) state.quad = calibReturnBackup.quad;
+      if(isOblique() && quadCamera().why){ // v145: スタート方向などを変えた後で、四角形がまだ合っていない
+        alert(quadCamera().why+'\n\n四角形を直してから、結果へ進んでください。設定を元に戻すときは、上の「⚙」から変更できます。');
+        quadActive = nextQuadPoint(); redrawCalibScreen();
+        return;
+      }
     }
     calibFromResult = false; calibReturnBackup = null;
     resumeCalibActive = false; resumeRawPoints = null;
@@ -2708,6 +2738,175 @@ function buildCalibOverlayButtons(){
 // ズームの影響を受けない領域)に移した。以前はbuildDepartureOverlayButtons/
 // buildMarkpointsOverlayButtonsとしてoverlayButtonsEl(画像上)に配置していたが、
 // この2つの関数に置き換えている(refreshOverlayButtons()側の呼び出しも削除済み)。
+/* ============================================================
+   v145: 設定の変更(動画を読み込んだ後)
+   指定した点とフレームは残したまま、設定だけを直して計算し直す。やめれば何も変わらない。
+   設定の値は、動画読込画面の入力欄と state の両方にあるので、ここでまとめて書き換える。
+============================================================ */
+function currentSettings(){
+  const v = { direction:state.direction, blockHeight:blockHeightM(), slowMo: state.fps!==state.playbackFps || isSlowMoChecked(), fps:state.fps, playbackFps:state.playbackFps };
+  if(isOblique()){ const q = state.quad; return Object.assign(v, { L:q.L, W:q.W, Y:q.Y, D1:q.D1, D2:q.D2 }); }
+  return Object.assign(v, { lineDist:lineDistM(), blockOffset:blockOffsetSec() });
+}
+const SETTING_FIELDS = [ // [名前, 表示, 種類, 下限, 上限, きざみ]。入力欄が無い撮影方向(真横・斜め)は変えられない
+  ['direction', 'スタート方向', 'select', [['left','左→右'],['right','右→左']]],
+  ['lineDist', '基準距離(m)', 'number', 0.3, 3, 0.01],
+  ['blockHeight', '台上端の高さ(m)', 'number', 0.3, 1.2, 0.01],
+  ['L', '四角形 壁からの距離(m)', 'number', 1, 50, 0.01],
+  ['W', '四角形 幅(m)', 'number', 0.5, 30, 0.01],
+  ['Y', '手前の辺から泳者まで(m)', 'number', 0, 30, 0.01, '中央'],
+  ['D1', '対角線1の実測(m)', 'number', 0, 60, 0.01, '任意'],
+  ['D2', '対角線2の実測(m)', 'number', 0, 60, 0.01, '任意'],
+  ['slowMo', 'スローモーション動画', 'checkbox'],
+  ['fps', '撮影フレームレート(fps)', 'fps', 'fpsInput'],
+  ['playbackFps', '動画の再生フレームレート(fps)', 'fps', 'playbackFpsInput'],
+  ['blockOffset', '始動前探索オフセット(秒)', 'number', 0, 5, 0.1]
+];
+function openSettingsDialog(){
+  if(cutting || trimAlignMode || screenIdx===0 || document.getElementById('settingsDialog')) return;
+  if(state.isPlaying) pausePlayback();
+  const now = currentSettings(), els = {};
+  const wrap = document.createElement('div'); wrap.id = 'settingsDialog';
+  wrap.setAttribute('role','dialog'); wrap.setAttribute('aria-modal','true'); wrap.setAttribute('aria-label','設定を変更');
+  const panel = document.createElement('div'); panel.className = 'panel';
+  const title = document.createElement('div'); title.textContent = '設定を変更'; title.style.cssText = 'font-weight:700;font-size:16px;';
+  panel.append(title);
+  for(const [key, label, type, a, b, step, hint] of SETTING_FIELDS){
+    if(!(key in now)) continue;
+    const row = document.createElement('div'); row.className = 'row';
+    const lab = document.createElement('label'); lab.textContent = label; lab.htmlFor = 'set_'+key;
+    let el;
+    if(type==='select' || type==='fps'){
+      el = document.createElement('select');
+      const opts = type==='select' ? a : [...document.getElementById(a).options].map(o=>[o.value, o.value]);
+      if(type==='fps' && !opts.some(o=>+o[0]===now[key])) opts.unshift([String(now[key]), String(now[key])]); // 選択肢に無い値(以前のhtml)も保つ
+      opts.forEach(([v,t])=>el.add(new Option(t, v)));
+      el.value = String(now[key]);
+    } else {
+      el = document.createElement('input'); el.type = type;
+      if(type==='checkbox') el.checked = now[key];
+      else { el.min = a; el.max = b; el.step = step; el.inputMode = 'decimal'; el.placeholder = hint || ''; el.value = now[key]!=null ? now[key] : ''; }
+    }
+    el.id = 'set_'+key; els[key] = el;
+    row.append(lab, el); panel.append(row);
+  }
+  const read = ()=>{ // 直した値。間違いがあれば {err}
+    const v = {};
+    for(const [key, label, type, a, b, , hint] of SETTING_FIELDS){
+      const el = els[key]; if(!el) continue;
+      if(type==='checkbox') v[key] = el.checked;
+      else if(type==='select') v[key] = el.value;
+      else if(type==='fps') v[key] = parseFloat(el.value);
+      else {
+        const n = parseFloat(el.value);
+        if(hint && el.value==='' && !el.validity.badInput){ v[key] = null; continue; }
+        if(!(n>=a && n<=b)) return { err:'「'+label+'」は '+a+'〜'+b+' で入力してください' };
+        v[key] = (key==='D1' || key==='D2') && n===0 ? null : n;
+      }
+    }
+    if(v.Y!=null && v.Y>v.W) return { err:'「手前の辺から泳者まで」は、四角形の幅以下にしてください' };
+    if(!v.slowMo) v.fps = v.playbackFps;
+    return v;
+  };
+  const err = document.createElement('div'); err.className = 'err'; err.setAttribute('role','alert');
+  const note = document.createElement('div'); note.className = 'note'; note.setAttribute('role','status');
+  const update = ()=>{
+    els.fps.disabled = !els.slowMo.checked;
+    const v = read(); err.textContent = v.err || '';
+    apply.disabled = !!v.err;
+    note.textContent = v.err ? '' : settingsNotes(now, v).join('\n');
+  };
+  const onKey = (e)=>{ if(e.key==='Escape') close(); };
+  const close = ()=>{ document.removeEventListener('keydown', onKey); wrap.remove(); };
+  const apply = makeBtn('適用', 'primary', ()=>{ const v = read(); if(v.err) return; close(); applySettings(now, v); });
+  const btns = document.createElement('div'); btns.className = 'btns';
+  btns.append(makeBtn('やめる', null, close), apply);
+  panel.append(err, note, btns); wrap.append(panel);
+  wrap.addEventListener('input', update); wrap.addEventListener('change', update);
+  document.addEventListener('keydown', onKey);
+  document.body.appendChild(wrap); update();
+}
+// 適用する前に見せる案内
+function settingsNotes(now, v){
+  if(!Object.keys(v).some(k=>v[k]!==now[k])) return ['指定した点とフレームは、設定を変えても残ります。'];
+  const out = [], result = screens[screenIdx]==='result' || state.reviewSingleStep;
+  if(v.playbackFps!==now.playbackFps && state.departureFrame!=null){
+    out.push('⚠ 再生fps: フレーム番号を換算しますが、コマがずれることがあります。'+(screens[screenIdx]==='result' ? '適用すると離台の画面を開くので、「フレーム選び直し」で確かめてください。ほかのフレームも「やり直し」から確かめてください。' : '離台などのフレームを確かめてください。'));
+  }
+  if(v.direction!==now.direction){
+    if(!isOblique()){ if(state.cross1mFrame!=null) out.push('⚠ スタート方向: 1m通過のフレームも確かめてください。'); }
+    else if(state.quad.pts.some(isXYPoint)) out.push('⚠ スタート方向: 四角形の「壁」と「先」が入れ替わります。'+(screens[screenIdx]==='calib' ? '点を確かめてください。' : '適用すると四角形の画面を開くので、点を確かめてください。'+(result ? '' : '離台からは順に指定し直します。')));
+  }
+  return out.length ? out : ['点とフレームはそのままで、計算し直します。'];
+}
+// 再生fpsが変わると、同じ場面のフレーム番号が変わる(場面の時刻 = フレーム番号 / 再生fps)
+function convertFrames(k){
+  const conv = (o)=>{ if(o) for(const key of Object.keys(o)) if(/Frame$/.test(key) && typeof o[key]==='number') o[key] = clampFrameIdx(Math.round(o[key]*k)); };
+  [state, departReviewBackup, trackingReviewBackup, upgradeBackup].forEach(conv);
+  if(blockReviewBackup) blockReviewBackup.snap.forEach(p=>{ const o = {[p[0]]:p[1]}; conv(o); p[1] = o[p[0]]; });
+  if(originalVideo) originalVideo.frame = Math.round(originalVideo.frame*k);
+}
+function applySettings(now, v){
+  const changed = (k)=> k in v && v[k]!==now[k];
+  if(!Object.keys(v).some(changed)) return;
+  const put = (id, x)=>{ document.getElementById(id).value = x!=null ? x : ''; };
+  onsetCancelRun();
+  if(changed('direction')) setDirection(v.direction);
+  if(changed('blockHeight')) put('blockHeightInput', v.blockHeight);
+  if(changed('lineDist')) put('lineDistInput', v.lineDist);
+  if(changed('blockOffset')) put('blockOffsetInput', v.blockOffset);
+  document.getElementById('slowMoCheckbox').checked = v.slowMo;
+  document.getElementById('fpsInput').disabled = !v.slowMo;
+  if(v.slowMo) put('fpsInput', v.fps);
+  put('playbackFpsInput', v.playbackFps);
+  updateUploadFpsSummary();
+  state.fps = v.fps;
+  const reframed = changed('playbackFps');
+  if(reframed){
+    state.playbackFps = v.playbackFps;
+    state.frameCount = Math.floor(state.duration * state.playbackFps);
+    convertFrames(v.playbackFps/now.playbackFps);
+  }
+  if(reframed || changed('fps')) onsetResetData();
+  if(isOblique()){
+    const dims = { L:v.L, W:v.W, Y:v.Y, D1:v.D1, D2:v.D2 };
+    [state.quad, calibReturnBackup && calibReturnBackup.quad].forEach(q=>{
+      if(!q) return;
+      Object.assign(q, dims);
+      if(changed('direction')) flipQuadIfNeeded(q);
+    });
+    Object.keys(QUAD_INPUTS).forEach(k=>put(QUAD_INPUTS[k], v[k]));
+    updateQuadCheck();
+  } else if(changed('direction') && state.boxA && state.boxB && screens[screenIdx]==='tracking') positionTrackingBoxDefault();
+  // 読み込んだhtmlの値は、次回以降の既定値にしない(動画の読み込み時と同じ)
+  if(state.coordMode==null || state.coordMode==='new') saveUploadSettings();
+
+  const name = screens[screenIdx];
+  const go = ()=>{
+    if(isOblique() && name!=='calib' && (changed('direction') || quadCamera().why)){
+      if(name==='result' || state.reviewSingleStep){
+        if(departReviewBackup){ Object.assign(state, departReviewBackup); departReviewBackup = null; } // 離台の選び直しの途中なら、元に戻してから
+        openCalibFromResult(); return;
+      }
+      quadActive = nextQuadPoint(); showScreen('calib'); return;
+    }
+    if(name==='result'){
+      if(reframed){ openAdjustFromResult('depart'); return; }
+      showScreen('result'); return;
+    }
+    if(name==='calib' && isOblique()) quadActive = nextQuadPoint();
+    renderCtrlBar(); renderStage(); refreshOverlayButtons(name);
+  };
+  if(reframed) seekToFrame(state.currentFrame, go); else go();
+}
+// スタート方向が逆になると「壁」と「先」の意味が入れ替わる。入れ替えて長方形として合うときだけ、点の名前を入れ替える
+function flipQuadIfNeeded(q){
+  if(!q.pts.every(isXYPoint)) return;
+  const o = { distance:q.L, width:q.W, lane: q.Y!=null ? q.Y : q.W/2, vw:state.vw, vh:state.vh, direction:state.direction };
+  const swapped = [q.pts[2], q.pts[3], q.pts[0], q.pts[1]];
+  if(Oblique.calibrate(q.pts, o).why && !Oblique.calibrate(swapped, o).why) q.pts = swapped;
+}
+
 /* ============================================================
    v141: 動画の切り出し(trim.js)
    離台の前後だけを、圧縮し直さずに新しい動画にする。以後の分析は切り出した動画で行うので、
@@ -5294,7 +5493,9 @@ let resultRedoMenuOpen = false;
 function openAdjustFromResult(kind){
   // v138c: 続けて作業することが多いので、やり直しメニューの開いた状態は保持する(▼で閉じるまで)
   if(state.isPlaying) pausePlayback();
-  if(kind==='calib'){
+  if(kind==='settings'){
+    openSettingsDialog(); // v145
+  } else if(kind==='calib'){
     openCalibFromResult();
   } else if(kind==='depart'){
     if(state.departureFrame==null || !state.markerPt || (!state.headTopPt && !isSimple())){ alert('離台の座標が未確定です'); renderCtrlBar(); return; }
@@ -5780,8 +5981,8 @@ function renderCtrlBarContent(){
     if(resultRedoMenuOpen){
       const menu = document.createElement('div');
       menu.style.cssText = 'display:flex;flex-direction:column;flex-basis:100%;gap:6px;';
-      const rowDefs = isSimple() ? [[[isOblique() ? '四角形' : '画像調整','calib'], ['離台','depart'], ['指先着水','finger']]] : [
-        [['画像調整','calib'], ['離台','depart'], [oneMArrowStr(),'cross1m'], ['指先着水','finger'], ['頭頂着水','head']],
+      const rowDefs = isSimple() ? [[['設定','settings'], [isOblique() ? '四角形' : '画像調整','calib'], ['離台','depart'], ['指先着水','finger']]] : [
+        [['設定','settings'], ['画像調整','calib'], ['離台','depart'], [oneMArrowStr(),'cross1m'], ['指先着水','finger'], ['頭頂着水','head']],
         [['b始動前','blockset'], ['b動き出し','blockonset'], ['b後ろ脛最大傾','blockshin'], ['b後ろ脚伸展','blockext']]
       ];
       rowDefs.forEach(defs=>{
