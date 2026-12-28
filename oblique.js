@@ -89,7 +89,7 @@ const Oblique = (()=>{
       if(!(C[2] > 0 && C[1] < lane) || !(out.cam.f > 0.2 && out.cam.f < 40)) return;
       if(!best || sum2(out.e) < sum2(best.e)) best = { ...out, C };
     });
-    if(!best) return { why:'4点からカメラの位置を計算できませんでした。点の位置と、四角形の距離・幅を確かめてください' };
+    if(!best) return { noCamera:true, why:'4点からカメラの位置を計算できませんでした。点の位置と、四角形の距離・幅を確かめてください' };
     const { cam, C, e } = best;
     return {
       residual: Math.max(...e.map(Math.abs))*vw,          // いちばん大きいずれ(画素)
