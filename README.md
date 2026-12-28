@@ -11,7 +11,7 @@
 - `vendor/firebase.mjs` … Firebase SDK(Apache License 2.0)
 - `sw.js` … オフライン用
 - `manifest.json`・アイコン … ホーム画面追加(PWA)用
-- `tests/` … 自動テスト(ログイン `gate.test.cjs`、簡易分析と切り出し `simple.test.cjs`、iPad での点の指定 `ipad.test.cjs`、斜めの計算 `oblique-math.test.cjs`、斜めの画面 `oblique.test.cjs`、設定の変更 `settings.test.cjs`)
+- `tests/` … 自動テスト(ログイン `gate.test.cjs`、簡易分析と切り出し `simple.test.cjs`、iPad での点の指定 `ipad.test.cjs`、斜めの計算 `oblique-math.test.cjs`、斜めの画面 `oblique.test.cjs`、設定の変更 `settings.test.cjs`、ドラッグ＆ドロップ `drop.test.cjs`)
 
 公開の手順は [docs/auth.md](docs/auth.md) にあります。
 
@@ -20,6 +20,10 @@
 - 動画読み込み画面で「簡易」を選ぶと、離台と指先着水の2フレームで重心だけを指定して、水平速度・飛び出し角度・離台時の高さ・重心入水角度などを出します。書き出すファイル名は `DAs_` で始まります。
 - 結果画面の「詳しく分析する」で、足りない点だけを足してフル分析にできます(書き出した html を読み込んだ後でも可)。
 - 長い動画では、離台フレームの画面の「✂ 切り出し」で、離台の約3秒前〜2秒後(実時間)だけの動画を作れます。以後の分析は切り出した動画で行うので、保存した動画と html が対応します。
+
+## 動画の選び方
+
+- 「動画を選択」で選ぶほか、動画読み込み画面にドラッグ＆ドロップできます。書き出した html をドロップすると「HTML読み込み」と同じ動作になり、続けて動画を選ぶか、ドロップします。
 
 ## 設定の変更
 
