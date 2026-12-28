@@ -51,6 +51,17 @@ async function run(browser, ipad) {
   const button = (n) => page.getByRole('button', { name: n, exact: true });
   const go = async (frame) => { await js(`scrubToFrame(${frame})`); await page.waitForFunction((f) => (0, eval)('state.currentFrame') === f && !(0, eval)('state.video.seeking'), frame); await page.waitForTimeout(100); };
   const tap = async ([a, b]) => { const r = await page.locator('#overlayCanvas').boundingBox(), p = [r.x + a * r.width / 1280, r.y + b * r.height / 720]; await (ipad ? page.touchscreen.tap(...p) : page.mouse.click(...p)); await page.waitForTimeout(250); };
+  const at2 = async ([a, b]) => { const r = await page.locator('#overlayCanvas').boundingBox(); return [r.x + a * r.width / 1280, r.y + b * r.height / 720]; };
+  const cdp = await page.context().newCDPSession(page);
+  const touch = async (type, ...pts) => { await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id, radiusX: 10, radiusY: 10 })) }); await page.waitForTimeout(60); };
+  // つかんで動かす。grab は点の中心からずらしてつかむ量(画面上)
+  const drag = async (from, to, grab = 0) => {
+    const [a, b] = [await at2(from), await at2(to)].map(([x, y]) => [x + grab, y + grab]), mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    if (ipad) { await touch('touchStart', a); await touch('touchMove', mid); await touch('touchMove', b); assert.equal(await js("getComputedStyle(document.getElementById('loupe')).display"), 'block'); await touch('touchEnd'); assert.equal(await js("document.getElementById('loupe').style.display"), 'none'); }
+    else { await page.mouse.move(...a); await page.mouse.down(); await page.mouse.move(...mid); await page.mouse.move(...b); await page.mouse.up(); }
+    await page.waitForTimeout(100);
+  };
+  const isAt = async (i, [a, b], what) => { const q = await js(`quadPoint(${i})`); near(Math.hypot(q.x - a, q.y - b), 0, 2, `${name} ${what}`); };
   const shot = async (n) => { if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/oblique-${name}-${n}.png` }); };
   const exportHtml = async () => { const [d] = await Promise.all([page.waitForEvent('download'), button('エクスポート').click()]); const file = path.join(TMP, `${name}-${d.suggestedFilename()}`); await d.saveAs(file); return file; };
   const payload = (file) => JSON.parse(fs.readFileSync(file, 'utf8').match(/id="da-export-data">([\s\S]*?)<\/script>/)[1]);
@@ -73,7 +84,19 @@ async function run(browser, ipad) {
   // 奥と手前を取り違えると、進めずに理由が出る
   for (const p of [QUAD[1], QUAD[0], QUAD[2], QUAD[3], EDGE]) await tap(p);
   assert.match(await page.locator('#quadStatus').textContent(), /交差|並び/); await next.click(); assert.match(dialogs.pop(), /交差|並び/);
-  await page.locator('[data-quad="0"]').click(); await tap(QUAD[0]); await page.locator('[data-quad="1"]').click(); await tap(QUAD[1]);
+  // 置いた点をつかんで直す。ずらしてつかんでも、その差は保たれる
+  await drag(QUAD[1], [300, 300], 8); await isAt(0, [300, 300], 'つかんで移動'); await drag(QUAD[0], QUAD[1], 5); await isAt(1, QUAD[1], '手前'); await drag([300, 300], QUAD[0]); await isAt(0, QUAD[0], '奥');
+  // すべて置いた後は、何もない所や点の上を軽く押しても変わらない
+  const kept = await js('JSON.stringify([state.quad.pts,state.edgeRawPt])'); await tap([100, 100]); await tap(QUAD[2]); assert.equal(await js('JSON.stringify([state.quad.pts,state.edgeRawPt])'), kept);
+  if (ipad) { // 動かしている途中で2本目の指が触れたら、拡大になり、点は元に戻る
+    const a = await at2(QUAD[2]), b = [a[0] - 40, a[1] - 40], c = [a[0] - 250, a[1] - 40];
+    await touch('touchStart', a); await touch('touchMove', b); await touch('touchStart', b, c); assert.equal(await js('JSON.stringify([state.quad.pts,state.edgeRawPt])'), kept);
+    await touch('touchMove', [b[0] + 60, b[1]], [c[0] - 60, c[1]]); await touch('touchEnd'); assert(await js('zoomState.scale') > 1.2);
+    // 拡大したままでも、つかんで動かせる
+    await drag(QUAD[2], [QUAD[2][0] - 30, QUAD[2][1]]); await isAt(2, [QUAD[2][0] - 30, QUAD[2][1]], '拡大中'); await drag([QUAD[2][0] - 30, QUAD[2][1]], QUAD[2]); await js('resetZoomState()');
+    await isAt(2, QUAD[2], '拡大中に戻す');
+  }
+  await page.locator('[data-quad="1"]').click(); if (await js('quadActive') !== 1) await page.locator('[data-quad="1"]').click();
   const before = await js('state.quad.pts[1].x'); await page.locator('#quadNudge button').nth(1).click(); await page.locator('#quadNudge button').nth(0).click(); near(await js('state.quad.pts[1].x'), before, 0.01, '微調整の往復');
   assert.match(await page.locator('#quadStatus').textContent(), /真横から(29|30|31)°\(進行方向の側から\)、台先端の高さ\(検算\) 0\.7[3-7]m/); await shot('3-quad');
   await next.click(); await screen('departure'); assert.equal(dialogs.length, 0, dialogs.join());
@@ -92,7 +115,7 @@ async function run(browser, ipad) {
   if (process.env.SHOT) await alone.screenshot({ path: `${process.env.SHOT}/oblique-${name}-7-export.png`, fullPage: true });
 
   // 結果から四角形を直す。やめれば元のまま
-  await button('やり直し▲').click(); await button('四角形').click(); await screen('calib'); await page.locator('[data-quad="3"]').click(); await tap([QUAD[3][0] - 60, QUAD[3][1]]); await page.locator('#backBtn').click(); await screen('result'); check(await js('state.lastResult'), '取り消し後');
+  await button('やり直し▲').click(); await button('四角形').click(); await screen('calib'); await drag(QUAD[3], [QUAD[3][0] - 60, QUAD[3][1]]); await isAt(3, [QUAD[3][0] - 60, QUAD[3][1]], '結果から移動'); await page.locator('#backBtn').click(); await screen('result'); check(await js('state.lastResult'), '取り消し後');
   await page.waitForTimeout(500); await button('次泳者分析').click(); await screen('departure'); dialogs.length = 0; assert(await js('isOblique() && !!state.quad.pts[3]'));
 
   // 真横に戻すと、真横の画像調整が残っている
