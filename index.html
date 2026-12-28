@@ -113,6 +113,8 @@ startGate({ appName: 'DIVE ANALYZER', require: 'admin', accountSlot: '#screen-up
   }
   .fieldRow{display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;}
   .fieldRow label{font-size:12px;color:var(--sub);}
+  #screen-upload.oblique .sideOnly{display:none;}
+  #quadFields input{width:58px;padding:8px 4px;text-align:center;}
   /* v131d: 結果画面の体重欄は上下の▲▼(スピンボタン)を出さない(数字の表示幅を確保するため) */
   /* v138h: 動画読込画面の数値入力(基準距離・台上端の高さ・探索オフセット)も上下の▲▼(スピンボタン)を出さない */
   #lineDistInput,#blockHeightInput,#blockOffsetInput{-moz-appearance:textfield;appearance:textfield;}
@@ -377,6 +379,14 @@ startGate({ appName: 'DIVE ANALYZER', require: 'admin', accountSlot: '#screen-up
         <button id="modeSimple" onclick="setAnalysisMode('simple')">簡易</button>
       </div>
     </div>
+    <!-- v143: 簡易分析のときだけ選べる。斜めは、水面の長方形の4点で校正する -->
+    <div class="fieldRow" id="cameraModeRow" style="display:none;">
+      <label>撮影方向</label>
+      <div class="segBtns">
+        <button id="camSide" class="active" onclick="setCameraMode('side')">真横</button>
+        <button id="camOblique" onclick="setCameraMode('oblique')">斜め</button>
+      </div>
+    </div>
     <div class="fieldRow">
       <label>スタート方向</label>
       <div class="segBtns">
@@ -396,16 +406,34 @@ startGate({ appName: 'DIVE ANALYZER', require: 'admin', accountSlot: '#screen-up
          v122a: 既定値を1.01→1.00に戻した(stepは0.01のまま)。 -->
     <!-- v138g: 基準距離と台上端の高さを1行にまとめた(どちらも最大4文字: n.nn / 0.nn) -->
     <div class="fieldRow" style="flex-wrap:nowrap;gap:4px 8px;white-space:nowrap;">
-      <label>基準距離(m)</label>
-      <input type="number" id="lineDistInput" value="1.00" min="0.3" max="3" step="0.01" inputmode="decimal" style="width:53px;padding:8px 4px;text-align:center;">
+      <label class="sideOnly">基準距離(m)</label>
+      <input class="sideOnly" type="number" id="lineDistInput" value="1.00" min="0.3" max="3" step="0.01" inputmode="decimal" style="width:53px;padding:8px 4px;text-align:center;">
       <label style="margin-left:6px;">台上端の高さ(m)</label>
       <input type="number" id="blockHeightInput" value="0.75" min="0.3" max="1.2" step="0.01" inputmode="decimal" style="width:44px;padding:8px 4px;text-align:center;">
+    </div>
+    <div id="quadFields" style="display:none;flex-direction:column;align-items:center;gap:8px;max-width:420px;">
+      <div class="fieldRow" style="gap:6px 8px;">
+        <label for="quadLInput">四角形 壁からの距離(m)</label>
+        <input type="number" id="quadLInput" min="1" max="50" step="0.01" inputmode="decimal">
+        <label for="quadWInput">幅(m)</label>
+        <input type="number" id="quadWInput" min="0.5" max="30" step="0.01" inputmode="decimal">
+      </div>
+      <div class="fieldRow" style="gap:6px 8px;">
+        <label for="quadYInput">手前の辺から泳者まで(m)</label>
+        <input type="number" id="quadYInput" min="0" max="30" step="0.01" inputmode="decimal" placeholder="中央">
+      </div>
+      <div class="fieldRow" style="gap:6px 8px;">
+        <label for="quadD1Input">対角線の実測(m・任意)</label>
+        <input type="number" id="quadD1Input" min="0" max="60" step="0.01" inputmode="decimal" aria-label="対角線1">
+        <input type="number" id="quadD2Input" min="0" max="60" step="0.01" inputmode="decimal" aria-label="対角線2">
+      </div>
+      <div id="quadCheck" role="status" style="font-size:12px;color:var(--sub);line-height:1.6;"></div>
     </div>
     <!-- v106: ブロック期詳細分析(①始動前フレーム)のフレーム探索開始位置。以前は動画の
          先頭(0)から探す仕様だったが、離台フレームからこの秒数だけ巻き戻した位置から
          探し始める方が早い(離台画面にシークバーが追加されたこととは別に、始動の動きは
          通常離台の1秒未満前に始まるため、狙った位置にほぼ一発で着地できる)。 -->
-    <div class="fieldRow">
+    <div class="fieldRow sideOnly">
       <label>始動前探索オフセット(秒)</label>
       <input type="number" id="blockOffsetInput" value="0.7" min="0" max="5" step="0.1" style="width:80px">
     </div>
@@ -562,6 +590,7 @@ startGate({ appName: 'DIVE ANALYZER', require: 'admin', accountSlot: '#screen-up
     <p style="font-size:11px;">※ 撮影前にスマホのカメラでリアルタイムに位置合わせをするモードです。実際のスロー撮影は、この後スマホ標準のカメラアプリで行ってください。</p>
     <p>撮影は、秒間240フレーム(fps)、解像度1280x720以上でのスローモーション撮影を推奨します。スローモーション撮影をした動画(スローモーション動画)を選択する場合には、撮影時のフレームレート(fps)を正確に指定してください。<br>
     通常動画でも、分析は可能ですが(動画読み込みページのスローモーション動画のチェックを外してください)、フレームレート(fps)が低ければ分析の精度は落ちます。</p>
+    <p><b>真横に置けないとき(簡易分析の「斜め」):</b> 水面に長方形の目印を作り、その4点と台先端、飛び込みの全体が1つの画面に入るように撮影します。スタート側の壁とロープが接する2点と、壁から同じ距離(4〜5mを推奨)のロープ上の2点を使います。2本の対角線の長さが等しければ正しい長方形です。カメラは固定し、水面より高い位置に置いてください。水平でなくても構いません。広角(0.5倍など)のレンズは画像がゆがむため使わないでください。</p>
     <button class="btn primary" onclick="closeShootingNotes()">◀ 戻る</button>
   </div>
 </div>
@@ -608,6 +637,7 @@ startGate({ appName: 'DIVE ANALYZER', require: 'admin', accountSlot: '#screen-up
 <video id="video" playsinline muted preload="auto"></video>
 
 <script src="trim.js"></script>
+<script src="oblique.js"></script>
 <script>
 // 撮影日入力欄の初期値用。<input type="date">が要求するYYYY-MM-DD形式でローカル日付を返す
 // (v54: 撮影日の初期値を空欄から当日に変更)。
@@ -870,7 +900,7 @@ function oneMArrowStr(){
 // (DIVE EXPLORER側で「新しい方の説明文を優先する」判定に使う想定だったが、この値が
 // 当てにならないと判定自体が機能しない)。ここに一箇所だけ定義し、バージョンを
 // 上げるたびにここだけ更新すればよいようにする。
-const APP_VERSION = 'v142';
+const APP_VERSION = 'v143';
 { // v140c: 版名の表示(動画読込画面の下端)と、PCでタイトルにマウスを乗せたときの表示
   const el = document.getElementById('appVersionLabel'); if(el) el.textContent = 'DIVE ANALYZER ' + APP_VERSION;
   const t = document.querySelector('#topbar .title'); if(t) t.title = 'DIVE ANALYZER ' + APP_VERSION;
@@ -890,6 +920,13 @@ function applyAnalysisMode(){
   if(!importingForResultResume){ if(simple) state.simpleMode = true; else delete state.simpleMode; }
   document.getElementById('modeFull').classList.toggle('active', !simple);
   document.getElementById('modeSimple').classList.toggle('active', simple);
+  const oblique = simple && (loadSavedSettings() || {}).cameraMode === 'oblique'; // v143
+  if(!importingForResultResume){ delete state.quad; if(oblique) state.cameraMode = 'oblique'; else delete state.cameraMode; }
+  document.getElementById('cameraModeRow').style.display = simple ? '' : 'none';
+  document.getElementById('camSide').classList.toggle('active', !oblique);
+  document.getElementById('camOblique').classList.toggle('active', oblique);
+  document.getElementById('screen-upload').classList.toggle('oblique', oblique);
+  document.getElementById('quadFields').style.display = oblique ? 'flex' : 'none';
   if(screens[screenIdx]==='upload') document.getElementById('stepBadge').textContent = getStepLabels()[0];
 }
 function setAnalysisMode(mode){
@@ -897,11 +934,165 @@ function setAnalysisMode(mode){
   applyAnalysisMode();
 }
 
+/* ============================================================
+   v143: 斜めからの撮影(簡易分析だけ)
+   水面の長方形の4点からカメラの位置を求め(oblique.js)、泳者のいる縦の面で距離と高さを読む。
+   state.cameraMode('oblique')と state.quad は斜めのときだけ持つ(真横の書き出し内容を変えないため)。
+   quad = { pts:[4点の生座標 または null], L, W, Y, D1, D2 }。台先端は state.edgeRawPt(上下の位置も使う)。
+============================================================ */
+function isOblique(){ return isSimple() && state.cameraMode === 'oblique'; }
+function setCameraMode(mode){
+  saveSettingsPatch({ cameraMode: mode });
+  applyAnalysisMode();
+}
+const QUAD_INPUTS = { L:'quadLInput', W:'quadWInput', Y:'quadYInput', D1:'quadD1Input', D2:'quadD2Input' };
+const QUAD_POINT_NAMES = ['壁×奥', '壁×手前', '先×奥', '先×手前', '台先端'];
+function quadDims(){
+  const n = (k)=>{ const v = parseFloat(document.getElementById(QUAD_INPUTS[k]).value); return v>0 || (k==='Y' && v===0) ? v : null; };
+  return { L:n('L'), W:n('W'), Y:n('Y'), D1:n('D1'), D2:n('D2') };
+}
+// 測った対角線が、長方形の対角線と2cmを超えて違うときの注意
+function quadDiagonalWarning(q){
+  const d = Math.hypot(q.L, q.W), bad = [q.D1, q.D2].filter(v=>v!=null && Math.abs(v-d) > 0.02);
+  return bad.length ? '対角線の実測('+bad.map(v=>v.toFixed(2)+'m').join('、')+')が、長方形の '+d.toFixed(2)+'m と違います。目印の位置を確かめてください' : '';
+}
+function updateQuadCheck(){
+  const el = document.getElementById('quadCheck'), q = quadDims();
+  const w = q.L && q.W ? quadDiagonalWarning(q) : '距離と幅を入力してください';
+  el.style.color = w ? 'var(--danger)' : 'var(--sub)';
+  el.textContent = w ? '⚠ '+w : '対角線が2本とも '+Math.hypot(q.L, q.W).toFixed(2)+'m なら正しい長方形です';
+}
+Object.values(QUAD_INPUTS).forEach(id=>document.getElementById(id).addEventListener('input', updateQuadCheck));
+function applyQuadFormDefaults(){
+  const saved = (loadSavedSettings() || {}).quadDims || { L:4, W:2.5 };
+  Object.keys(QUAD_INPUTS).forEach(k=>{ document.getElementById(QUAD_INPUTS[k]).value = saved[k]!=null ? saved[k] : ''; });
+  updateQuadCheck();
+}
+// 新しい動画を読み込んだとき。前回の4点と台先端を引き継ぐ(カメラが動いていなければ、そのまま使える)
+let sideTransformLost = false; // 斜めでは画像調整を使わないので、真横に戻したときに保存値を入れ直す
+function initQuadForVideo(){
+  const c = (loadSavedSettings() || {}).quadSet, ok = c && c.vw>0 && c.vh>0 && Math.abs(c.vw/c.vh - state.vw/state.vh) < 0.01;
+  const k = ok ? state.vw/c.vw : 1, scaled = (p)=> isXYPoint(p) ? {x:p.x*k, y:p.y*k} : null;
+  state.quad = { pts: [0,1,2,3].map(i=> ok ? scaled(c.pts[i]) : null), ...quadDims() };
+  state.edgeRawPt = ok ? scaled(c.edge) : null;
+  state.transform = { angle:0, dx:0, dy:0 };
+  sideTransformLost = true;
+  quadActive = nextQuadPoint();
+}
+function saveQuadSettings(){
+  saveSettingsPatch({ quadSet: { pts: state.quad.pts, edge: state.edgeRawPt, vw: state.vw, vh: state.vh } });
+}
+let quadActive = null; // 指定する点の番号(4=台先端)。null は、すべて指定済みで何も選んでいない状態
+function quadPoint(i){ return i===4 ? state.edgeRawPt : state.quad.pts[i]; }
+function nextQuadPoint(){ const i = [0,1,2,3,4].find(k=>!quadPoint(k)); return i==null ? null : i; }
+let quadCamMemo = { key:null, cam:null };
+function quadCamera(){
+  const q = state.quad;
+  if(!q || !q.pts || q.pts.length!==4 || !q.pts.every(isXYPoint)) return { why:'四角形の4点を指定してください' };
+  const o = { distance:q.L, width:q.W, lane: q.Y!=null ? q.Y : q.W/2, vw:state.vw, vh:state.vh, direction:state.direction };
+  const key = JSON.stringify([q.pts, o]);
+  if(quadCamMemo.key !== key) quadCamMemo = { key, cam: Oblique.calibrate(q.pts, o) };
+  return quadCamMemo.cam;
+}
+// canvas上の点を、壁からの距離X・水面からの高さZ(m)にする
+function obliqueMeters(p){ const c = quadCamera(); return c.why || !p ? null : c.toMeters(canvasToRaw(p)); }
+function obliqueCanvas(X, Z, away){ const c = quadCamera(), p = c.why ? null : c.toPixels(X, Z, away); return p ? rawToCanvas(p) : null; }
+// 校正の確かさ。台先端の高さと位置は、校正に使っていないので検算になる
+function obliqueCheck(){
+  const c = quadCamera();
+  if(c.why) return { why:c.why, warn:[] };
+  const warn = [], e = state.edgeRawPt ? c.toMeters(state.edgeRawPt) : null, d = quadDiagonalWarning(state.quad);
+  if(d) warn.push(d);
+  if(c.residual*1920/state.vw > 5) warn.push('4点が長方形として合いません(ずれ '+c.residual.toFixed(1)+'px)。点の位置と、距離・幅を確かめてください');
+  if(e && Math.abs(e.Z - blockHeightM()) > 0.05) warn.push('台先端の高さが '+e.Z.toFixed(2)+'m と計算され、入力の '+blockHeightM().toFixed(2)+'m と違います');
+  if(e && Math.abs(e.X) > 0.15) warn.push('台先端が壁から '+e.X.toFixed(2)+'m の位置と計算されました。4点か、泳者の位置を確かめてください');
+  return { cam:c, edge:e, warn };
+}
+function obliqueAngleText(a){ return Math.abs(a).toFixed(0)+'°'+(Math.abs(a) < 0.5 ? '' : a>0 ? '(進行方向の側から)' : '(スタート台の側から)'); }
+// 四角形・泳者の下の水面・台の高さの線
+function drawObliqueGuides(){
+  const c = quadCamera(), q = state.quad;
+  if(c.why) return;
+  const lane = q.Y!=null ? q.Y : q.W/2, far = q.L;
+  const line = (pts, color)=>{
+    pts = pts.map(a=>obliqueCanvas(...a));
+    if(pts.some(p=>!p)) return;
+    overlayCtx.strokeStyle = color; overlayCtx.beginPath();
+    pts.forEach((p,i)=>{ if(i===0) overlayCtx.moveTo(p.x, p.y); else overlayCtx.lineTo(p.x, p.y); });
+    overlayCtx.stroke();
+  };
+  overlayCtx.save();
+  overlayCtx.lineWidth = Math.max(0.8, 1/state.dpr);
+  line([[0,0,0],[0,0,q.W],[far,0,q.W],[far,0,0],[0,0,0]], 'rgba(255,210,63,0.6)');
+  line([[0,0,lane],[far,0,lane]], 'rgba(255,255,255,0.7)');
+  line([[0,0,lane],[0,blockHeightM(),lane],[far,blockHeightM(),lane]], 'rgba(255,255,255,0.4)');
+  overlayCtx.restore();
+}
+function drawQuadCalib(){
+  drawObliqueGuides();
+  for(let i=0; i<5; i++){
+    const p = quadPoint(i);
+    if(p) drawPoint(rawToCanvas(p), i===quadActive ? 'rgba(255,90,90,0.95)' : i===4 ? 'rgba(61,220,151,0.9)' : 'rgba(255,210,63,0.95)', QUAD_POINT_NAMES[i]);
+  }
+}
+function placeQuadPoint(p){
+  if(quadActive==null){ updateQuadPanel(); return; }
+  const raw = canvasToRaw(p), wasSet = !!quadPoint(quadActive);
+  if(quadActive===4) state.edgeRawPt = raw; else state.quad.pts[quadActive] = raw;
+  if(!wasSet) quadActive = nextQuadPoint(); // 直しているときは、続けて微調整できるように選んだままにする
+  redrawCalibScreen();
+}
+function nudgeQuadPoint(dx, dy){
+  const p = quadActive!=null && quadPoint(quadActive);
+  if(!p) return;
+  const c = rawToCanvas(p), raw = canvasToRaw({ x:c.x+dx, y:c.y+dy });
+  if(quadActive===4) state.edgeRawPt = raw; else state.quad.pts[quadActive] = raw;
+  redrawCalibScreen();
+}
+const QUAD_POINT_HELP = ['スタート側の壁の水面で、奥の辺(ロープ)と接する点', 'スタート側の壁の水面で、手前の辺(ロープ)と接する点', '壁から先の目印のうち、奥の点', '壁から先の目印のうち、手前の点', '泳者のスタート台の先端の中央(台上端の高さ)'];
+function buildQuadPanel(panel){
+  const box = document.createElement('div');
+  box.id = 'quadPanel'; box.style.cssText = 'display:flex;flex-direction:column;gap:10px;width:100%;';
+  const rows = document.createElement('div'); rows.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;justify-content:center;';
+  QUAD_POINT_NAMES.forEach((name,i)=>{
+    const b = makeBtn(name, 'small', ()=>{ quadActive = quadActive===i && quadPoint(i) ? nextQuadPoint() : i; redrawCalibScreen(); });
+    b.dataset.quad = i; rows.appendChild(b);
+  });
+  const help = document.createElement('div'); help.id = 'quadHelp'; help.style.cssText = 'font-size:13px;text-align:center;line-height:1.6;';
+  const nudge = document.createElement('div'); nudge.id = 'quadNudge'; nudge.style.cssText = 'display:flex;gap:8px;justify-content:center;';
+  [['◀',-1,0],['▶',1,0],['▲',0,-1],['▼',0,1]].forEach(([t,x,y])=>{
+    const b = document.createElement('button'); b.className = 'iconBtn'; b.textContent = t; bindAdjustButton(b, ()=>nudgeQuadPoint(x*FINE_STEP_PX, y*FINE_STEP_PX)); nudge.appendChild(b);
+  });
+  const status = document.createElement('div'); status.id = 'quadStatus'; status.setAttribute('role','status'); status.style.cssText = 'font-size:12px;line-height:1.7;text-align:center;';
+  box.append(rows, help, nudge, status, makeBtn('点をすべて消す', 'small', ()=>{
+    if(!confirm('四角形の4点と台先端を消して、最初から指定します。よろしいですか？')) return;
+    state.quad.pts = [null,null,null,null]; state.edgeRawPt = null; quadActive = 0; redrawCalibScreen();
+  }));
+  panel.appendChild(box);
+  updateQuadPanel();
+}
+function updateQuadPanel(){
+  if(!document.getElementById('quadPanel')) return;
+  document.querySelectorAll('#quadPanel [data-quad]').forEach(b=>{
+    const i = +b.dataset.quad, on = i===quadActive;
+    b.classList.toggle('primary', on); b.setAttribute('aria-pressed', on); b.textContent = (quadPoint(i) ? '✓ ' : '')+QUAD_POINT_NAMES[i];
+  });
+  const set = quadActive!=null && quadPoint(quadActive);
+  document.getElementById('quadHelp').textContent = quadActive==null ? '直す点があれば、上のボタンで選んでください'
+    : (set ? '画像をタップするか、矢印で直せます: ' : '画像をタップ: ')+QUAD_POINT_HELP[quadActive];
+  document.getElementById('quadNudge').style.visibility = set ? 'visible' : 'hidden';
+  const st = document.getElementById('quadStatus'), all = state.quad.pts.every(Boolean), k = all ? obliqueCheck() : null, q = state.quad;
+  const size = '四角形 '+q.L+'m × '+q.W+'m';
+  st.style.color = k && (k.why || k.warn.length) ? 'var(--danger)' : 'var(--sub)';
+  st.textContent = !k ? size : k.why ? '⚠ '+k.why : (k.warn.length ? '⚠ '+k.warn.join(' / ')+' ' : '')
+    +size+'。真横から'+obliqueAngleText(k.cam.angle)+(k.edge ? '、台先端の高さ(検算) '+k.edge.Z.toFixed(2)+'m' : '');
+}
+
 const screens = ['upload','calib','departure','markpoints','tracking','fingerentry','headentry','toeentry','result','blockset','blockshin','blockext','mosaic','blockonset'];
 let screenIdx = 0;
 function getStepLabels(){
   if(isSimple()){
-    return ['1 / 5 動画読み込み','2 / 5 カメラ設置の確認','3 / 5 離台フレームの確定','4 / 5 重心の指定','','5 / 5 指先着水フレームの確定','','','結果(簡易)',
+    return ['1 / 5 動画読み込み', isOblique() ? '2 / 5 四角形の指定' : '2 / 5 カメラ設置の確認','3 / 5 離台フレームの確定','4 / 5 重心の指定','','5 / 5 指先着水フレームの確定','','','結果(簡易)',
       '','','','モザイク範囲の指定',''];
   }
   return [
@@ -1019,13 +1210,15 @@ function saveUploadSettings(){
       slowMo: document.getElementById('slowMoCheckbox').checked,
       fps: document.getElementById('fpsInput').value,
       playbackFps: document.getElementById('playbackFpsInput').value,
-    }
+    },
+    ...(isOblique() ? { quadDims: quadDims() } : {}) // v143
   });
 }
 
 // 「カメラ設置確認(calib)画面」の設定(回転・左右上下オフセット)を保存する。
 // calib画面から次へ進むタイミング(調整が確定した時点)で呼ぶ。
 function saveCalibSettings(){
+  if(isOblique()){ saveQuadSettings(); return; } // v143: 真横の画像調整値は変えない
   saveSettingsPatch({
     calib: { angle: state.transform.angle, dx: state.transform.dx, dy: state.transform.dy }
   });
@@ -1056,6 +1249,7 @@ function applyUploadFormDefaults(){
   setDirection((saved.direction!=null) ? saved.direction : 'left');
   if(fpsInputEl) fpsInputEl.disabled = !isSlowMoChecked();
   if(typeof updateUploadFpsSummary === 'function') updateUploadFpsSummary(); // v138g
+  applyQuadFormDefaults(); // v143
 }
 
 // state.transform(calib画面の回転・オフセット)を、保存済み設定(あれば)で
@@ -1144,6 +1338,7 @@ function applyRawPointsToState(raw){
 function edgeCanvasFromRaw(){
   if(!state.edgeRawPt) return null;
   const c = rawToCanvas(state.edgeRawPt);
+  if(isOblique()) return c; // v143
   return { x: c.x, y: state.canvasH/2 };
 }
 function syncEdgePtFromRaw(){
@@ -1324,12 +1519,15 @@ function startNextSwimmerSameVideo(){
     frameCache: state.frameCache,
     copyIncludeFrameList: state.copyIncludeFrameList,
   };
+  const oblique = isOblique() ? { simpleMode:true, cameraMode:'oblique', quad:state.quad } : null; // v143: 撮影方向は動画ごとに決まる
 
   const fresh = createInitialStateValues();
   Object.keys(state).forEach(k=>{ delete state[k]; });
   Object.assign(state, fresh, keep);
   onsetResetData(); // v138a
   applyAnalysisMode(); // v141
+  delete state.cameraMode; delete state.quad;
+  if(oblique) Object.assign(state, oblique);
 
   resetZoomState();
   if(originalVideo){
@@ -1410,6 +1608,7 @@ function goBack(){
     if(calibReturnBackup){
       Object.assign(state.transform, calibReturnBackup.transform);
       state.edgeRawPt = calibReturnBackup.edgeRawPt;
+      if(calibReturnBackup.quad) state.quad = calibReturnBackup.quad;
     }
     calibFromResult = false; calibReturnBackup = null;
     resumeCalibActive = false; resumeRawPoints = null;
@@ -1518,6 +1717,10 @@ function describeVideoError(err){
 document.getElementById('fileInput').addEventListener('change', e=>{
   const f = e.target.files[0];
   if(!f) return;
+  if(!importingForResultResume && isOblique()){ // v143
+    const q = quadDims();
+    if(!(q.L && q.W) || (q.Y!=null && q.Y>q.W)){ alert(q.L && q.W ? '「手前の辺から泳者まで」は、四角形の幅以下にしてください。' : '四角形の距離と幅を入力してください。'); e.target.value = ''; return; }
+  }
   // v63/v64: f.nameはOS/ブラウザ側のファイルピッカーが返す名前で、Android等では
   // 実際のファイル名と異なる合成名(例: 数字+.mp4)が返る場合があることが分かったため、
   // 結果画面で手動修正できるようにしている(state.videoFileNameはあくまで初期値)。
@@ -1565,7 +1768,10 @@ document.getElementById('fileInput').addEventListener('change', e=>{
     // 座標を求める。通常の新規分析なら、前回保存した台先端+画像調整値のセットがあれば引き継ぐ。
     if(importingForResultResume){
       applyImportedCoordsAfterVideo();
+    } else if(isOblique()){
+      initQuadForVideo(); // v143
     } else {
+      if(sideTransformLost){ sideTransformLost = false; restoreSavedTransformIntoState(); state.edgeRawPt = null; }
       const cs = loadStoredCalibSet();
       if(cs) applyCalibSetToState(cs);
     }
@@ -1681,6 +1887,7 @@ function applyImportedStateForResultResume(importedState){
   state.blockOnsetFrame = null; state.blockOnsetAutoFrame = null; state.blockOnsetRefFrame = null;
   onsetResetData();
   delete state.simpleMode; // v141: フル分析のHTMLには無い
+  delete state.cameraMode; delete state.quad; // v143: 真横のHTMLには無い
   for(const k in importedState){
     if(exclude.has(k)) continue;
     state[k] = importedState[k];
@@ -1752,6 +1959,11 @@ function applyImportedCoordsAfterVideo(){
     state.transform.dx = ic.dxN*kx*state.canvasW/state.vw;
     state.transform.dy = ic.dyN*ky*state.canvasH/state.vh;
   }
+  if(isOblique()){
+    // v143: 斜めは画像調整を使わない。四角形の点も今の動画の大きさに合わせる
+    sideTransformLost = true;
+    state.quad = {...state.quad, pts: state.quad.pts.map(p=> isXYPoint(p) ? {x:p.x*kx, y:p.y*ky} : null)};
+  }
   applyRawPointsToState(raw);
   state.coordMode = (importedCoordMode === 'stored' && set && loadStoredCalibSet()) ? 'stored' : importedCoordMode;
   if(importedCoordMode === 'newcalib') resumeNewCalibPending = true;
@@ -1764,7 +1976,8 @@ function proceedAfterVideoResume(){
     resumeNewCalibPending = false;
     resumeRawPoints = snapshotRawPoints();
     resumeCalibActive = true;
-    state.edgeRawPt = null;   // 画像調整後に新規指定する
+    if(isOblique()) quadActive = nextQuadPoint(); // v143: 四角形は、今の点を見て直す
+    else state.edgeRawPt = null;   // 画像調整後に新規指定する
     showScreen('calib');
     return;
   }
@@ -1815,6 +2028,7 @@ document.getElementById('htmlResumeFileInput').addEventListener('change', async 
       alert('このhtmlには座標の換算に必要な情報(動画サイズ・canvasサイズ)が無いため、「保存済みの座標を使う」で読み込みます。');
       importedCoordMode = 'saved';
     }
+    if(isOblique() && importedCoordMode === 'stored') importedCoordMode = 'saved'; // v143: 指定済みの値は真横用
     importingForResultResume = true;
     { const t = importedCalibNativeText(importedCoords);
       setImportedVideoNameNotice(payload.state && payload.state.videoFileName, t ? 'HTML内の調整値(ネイティブ): ' + t : null); }
@@ -1872,7 +2086,7 @@ function recomputeCanvasSize(){
   const stageW = window.innerWidth;
   let stageH = Math.max(120, window.innerHeight - topbarH - ctrlbarH);
   // v142: iPadの画像調整画面は、画像の下の「次へ」と調整ボタンが隠れない大きさにする
-  if(IS_IPAD && screens[screenIdx]==='calib') stageH = Math.min(stageH, Math.round(window.innerHeight*0.55));
+  if((IS_IPAD || isOblique()) && screens[screenIdx]==='calib') stageH = Math.min(stageH, Math.round(window.innerHeight*0.55));
   let w = stageW, h = w * (state.vh/state.vw);
   if(h > stageH){ h = stageH; w = h * (state.vw/state.vh); }
   const prevCW = state.canvasW, prevCH = state.canvasH;
@@ -2201,6 +2415,7 @@ function drawBaseFrame(){
 function clearOverlay(){ overlayCtx.clearRect(0,0,state.canvasW,state.canvasH); }
 
 function drawCenterLine(){
+  if(isOblique()){ drawObliqueGuides(); return; } // v143
   overlayCtx.save();
   overlayCtx.strokeStyle = 'rgba(255,255,255,0.9)';
   overlayCtx.lineWidth = 1/state.dpr;
@@ -2213,6 +2428,7 @@ function drawCenterLine(){
 
 // horizontal reference line = 75cm height (invariant to depth, per the new camera setup)
 function drawCenterLineH(emph){
+  if(isOblique()) return; // v143
   overlayCtx.save();
   overlayCtx.strokeStyle = emph ? 'rgba(255,210,63,0.5)' : 'rgba(255,255,255,0.5)';
   overlayCtx.lineWidth = (emph?2:1)/state.dpr;
@@ -2379,6 +2595,7 @@ function adjustCalibTransform(key, delta){
 }
 
 function buildCalibOverlayButtons(){
+  if(isOblique()) return; // v143
   // 角度(回転): 画像中央上部、上端から1/4の範囲内
   const angleGroup = document.createElement('div');
   angleGroup.className = 'ovGroup';
@@ -2626,7 +2843,7 @@ function buildMarkpointsCtrlBar(bar){
     onConfirm: ()=>{
       if(state.isPlaying) pausePlayback();
       resetZoomState();
-      if(state.edgePt) state.edgeRawPt = canvasToRaw({x: state.edgePt.x, y: state.canvasH/2}); // v128: 台先端タップ(未指定時のみ)の微調整を生座標に反映
+      if(state.edgePt && !isOblique()) state.edgeRawPt = canvasToRaw({x: state.edgePt.x, y: state.canvasH/2}); // v128: 台先端タップ(未指定時のみ)の微調整を生座標に反映
       if(state.reviewSingleStep){
         // v133: 結果画面の「やり直し▲→離台」から来た場合は、以降のステップに進まず結果画面へ戻る
         state.reviewSingleStep = false;
@@ -3988,7 +4205,7 @@ function onCanvasClick(e){
   if(screen==='calib'){
     // v128: 画像調整画面では、タップで台先端のx位置を指定する
     if(IS_IPAD && lastPointerType!=='mouse') return; // v142: touchUpで決める
-    setCalibEdgeFromCanvasX(canvasPos(e).x);
+    if(isOblique()) placeQuadPoint(canvasPos(e)); else setCalibEdgeFromCanvasX(canvasPos(e).x);
     return;
   }
   if(screen==='fingerentry'){
@@ -4272,7 +4489,7 @@ function touchUp(e){
   touchGesture = null; hideLoupe();
   if(g.mode==='drag'){ renderStage(); return; }
   if(p.x<0 || p.y<0 || p.x>state.canvasW || p.y>state.canvasH){ renderStage(); return; } // 画像の外で離したら、やめる
-  if(screens[screenIdx]==='calib'){ setCalibEdgeFromCanvasX(p.x); return; }
+  if(screens[screenIdx]==='calib'){ if(isOblique()) placeQuadPoint(p); else setCalibEdgeFromCanvasX(p.x); return; }
   commitAtOnce = true;
   try { pointAt(p); } finally { commitAtOnce = false; }
 }
@@ -4372,6 +4589,12 @@ function buildCalibNextRow(){
   row.appendChild(makeBtn('動画の診断情報', null, runDiagnostics));
   const nextLabel = resumeCalibActive ? '次へ：結果画面 ▶' : '次へ：離台フレーム決定 ▶';
   row.appendChild(makeBtn(nextLabel, 'primary', ()=>{
+    if(isOblique()){ // v143
+      const rest = nextQuadPoint(), k = obliqueCheck();
+      if(rest!=null){ alert('「'+QUAD_POINT_NAMES[rest]+'」をタップして指定してください。'); return; }
+      if(k.why){ alert(k.why); return; }
+      if(k.warn.length && !confirm(k.warn.join('\n')+'\n\nこのまま進みますか？')) return;
+    }
     // v128: 画像調整後に台先端を指定してから進む(台先端は画像調整値とセットで保存される)
     if(!state.edgeRawPt){
       alert('画像調整のあと、台先端をタップして指定してください。');
@@ -4410,6 +4633,7 @@ function nudgeCalibEdge(delta){
   setCalibEdgeFromCanvasX(c.x + delta);
 }
 function updateCalibEdgeDisplay(){
+  if(isOblique()){ updateQuadPanel(); return; } // v143
   const valEl = document.querySelector('#calibAdjustPanel .adjVal[data-key="edge"]');
   if(!valEl) return;
   const c = edgeCanvasFromRaw();
@@ -4418,6 +4642,7 @@ function updateCalibEdgeDisplay(){
 }
 
 function drawCalibGuidelines(){
+  if(isOblique()){ drawQuadCalib(); return; } // v143
   overlayCtx.save();
   overlayCtx.strokeStyle = 'rgba(255,255,255,0.85)';
   overlayCtx.lineWidth = 1/state.dpr;
@@ -4475,6 +4700,7 @@ function bindAdjustButton(el, applyDelta){
 function buildCalibAdjustPanel(){
   const panel = document.getElementById('calibAdjustPanel');
   panel.innerHTML='';
+  if(isOblique()){ buildQuadPanel(panel); return; } // v143
   CALIB_SPECS.forEach(spec=>{
     const row = document.createElement('div'); row.className='adjRow';
     const lab = document.createElement('div'); lab.className='adjLabel'; lab.textContent = spec.label;
@@ -5074,8 +5300,10 @@ let calibReturnBackup = null;
 function openCalibFromResult(){
   calibReturnBackup = {
     transform: {angle: state.transform.angle, dx: state.transform.dx, dy: state.transform.dy},
-    edgeRawPt: state.edgeRawPt ? {x: state.edgeRawPt.x, y: state.edgeRawPt.y} : null
+    edgeRawPt: state.edgeRawPt ? {x: state.edgeRawPt.x, y: state.edgeRawPt.y} : null,
+    quad: isOblique() ? {...state.quad, pts:[...state.quad.pts]} : null
   };
+  if(isOblique()) quadActive = nextQuadPoint();
   resumeRawPoints = snapshotRawPoints();
   resumeCalibActive = true;
   calibFromResult = true;
@@ -5475,7 +5703,7 @@ function renderCtrlBarContent(){
     if(resultRedoMenuOpen){
       const menu = document.createElement('div');
       menu.style.cssText = 'display:flex;flex-direction:column;flex-basis:100%;gap:6px;';
-      const rowDefs = isSimple() ? [[['画像調整','calib'], ['離台','depart'], ['指先着水','finger']]] : [
+      const rowDefs = isSimple() ? [[[isOblique() ? '四角形' : '画像調整','calib'], ['離台','depart'], ['指先着水','finger']]] : [
         [['画像調整','calib'], ['離台','depart'], [oneMArrowStr(),'cross1m'], ['指先着水','finger'], ['頭頂着水','head']],
         [['b始動前','blockset'], ['b動き出し','blockonset'], ['b後ろ脛最大傾','blockshin'], ['b後ろ脚伸展','blockext']]
       ];
@@ -7508,7 +7736,7 @@ async function exportResultAsHtml(){
       fmtElevationAngle, fmtPt, fmtPostureAngle,
       // v122: buildResultCopyLinesが内部で使うfmtSignedAnglePlainが埋め込まれておらず、
       // 書き出したhtmlの「結果をコピー」がエラーで止まっていた(ReferenceError)ため追加。
-      fmtSignedAnglePlain, isSimple() ? buildSimpleCopyLines : buildResultCopyLines, fallbackCopy,
+      fmtSignedAnglePlain, isSimple() ? buildSimpleCopyLines : buildResultCopyLines, ...(isOblique() ? [obliqueAngleText] : []), fallbackCopy,
       metricLabel, showMetricInfo, closeMetricInfo, showMetricTooltip, hideMetricTooltip
     ].map(fn=>fn.toString()).join('\n\n');
 
@@ -7616,10 +7844,22 @@ function computeSimpleResult(){
   if(df==null || ff==null || !state.markerPt || !state.edgePt || !state.fingerHipPt) return null;
   const scale = liveScaleMPerPx();
   const tFinger = (ff - df)/fps;
-  if(!scale || !(tFinger>0)) return null;
-  const Vh = computeHorizontalVelocity().Vh, v0 = computeVerticalVelocity().v0;
-  const h0_ref = blockHeightM() + (state.edgePt.y - state.markerPt.y)*scale;
-  const offsetEdge_m = Math.abs(state.markerPt.x - state.edgePt.x)*scale;
+  if(!(tFinger>0)) return null;
+  let Vh, v0, h0_ref, offsetEdge_m, ob = null;
+  if(isOblique()){ // v143: 点を距離と高さに直してから、同じ式を使う。高さは真横と同じく、台先端を基準にする
+    ob = { com:obliqueMeters(state.markerPt), edge:obliqueMeters(state.edgePt), finger:obliqueMeters(state.fingerHipPt) };
+    if(!ob.com || !ob.edge || !ob.finger) return null;
+    Vh = (ob.finger.X - ob.com.X)/tFinger;
+    v0 = (ob.com.Z - ob.finger.Z - 0.5*G*tFinger*tFinger)/tFinger;
+    h0_ref = blockHeightM() + ob.com.Z - ob.edge.Z;
+    offsetEdge_m = ob.com.X - ob.edge.X;
+    if(!(Vh>0)) return null;
+  } else {
+    if(!scale) return null;
+    Vh = computeHorizontalVelocity().Vh; v0 = computeVerticalVelocity().v0;
+    h0_ref = blockHeightM() + (state.edgePt.y - state.markerPt.y)*scale;
+    offsetEdge_m = Math.abs(state.markerPt.x - state.edgePt.x)*scale;
+  }
   const deg = (v)=> Math.atan2(v, Vh)*180/Math.PI;
   const T = solveWaterEntryTimeFromV0(v0, h0_ref);
   const r = { analysisMode:'simple', Vh, v0, h0_ref, offsetEdge_m, T, tFinger,
@@ -7629,7 +7869,14 @@ function computeSimpleResult(){
     r.vEntry = v0 + G*T; r.angleEntry = deg(r.vEntry); r.totalDist = Vh*T + offsetEdge_m;
     r.fw = Math.round(df + T*fps);
     const dir = state.direction==='left' ? 1 : -1;
-    r.comEntryPred = { frame: r.fw, T, x: state.markerPt.x + dir*Vh*T/scale, y: state.markerPt.y + h0_ref/scale };
+    if(ob){
+      const p = obliqueCanvas(ob.com.X + Vh*T, ob.com.Z - h0_ref);
+      if(p) r.comEntryPred = { frame: r.fw, T, x: p.x, y: p.y };
+    } else r.comEntryPred = { frame: r.fw, T, x: state.markerPt.x + dir*Vh*T/scale, y: state.markerPt.y + h0_ref/scale };
+  }
+  if(ob){
+    const q = state.quad, k = obliqueCheck();
+    Object.assign(r, { cameraMode:'oblique', cameraAngle:k.cam.angle, quadL:q.L, quadW:q.W, edgeHeightCheck:ob.edge.Z, quadWarn:k.warn });
   }
   return r;
 }
@@ -7638,10 +7885,13 @@ function computeSimpleTrajectory(){
   const r = computeSimpleResult();
   if(!r || !r.comEntryPred) return null;
   const scale = liveScaleMPerPx(), dir = state.direction==='left' ? 1 : -1, N = 48;
+  const com = isOblique() ? obliqueMeters(state.markerPt) : null; // v143
   const curvePoints = Array.from({length:N+1}, (_,i)=>{
     const t = r.T*i/N;
+    if(com) return obliqueCanvas(com.X + r.Vh*t, com.Z - r.v0*t - 0.5*G*t*t);
     return { x: state.markerPt.x + dir*r.Vh*t/scale, y: state.markerPt.y + (r.v0*t + 0.5*G*t*t)/scale };
   });
+  if(curvePoints.some(p=>!p)) return null;
   return { simple:true, curvePoints, anchors:[state.markerPt, state.fingerHipPt, r.comEntryPred] };
 }
 // 背景を描いた後に呼ぶ。線・●・文字の大きさと色はフル分析の画像に合わせる
@@ -7676,10 +7926,12 @@ function buildSimpleCopyLines(r, opts){
     `重心入水角度: ${r.angleEntry!=null ? fmtAnglePlain(r.angleEntry) : '-'}`,
     `台先端〜重心着水の飛距離: ${r.totalDist!=null ? r.totalDist.toFixed(2)+' m' : '-'}`,
     `分析モード: 簡易`,
+    ...(r.cameraMode==='oblique' ? [`撮影方向: 斜め(四角形で校正)`, `真横からの角度: ${obliqueAngleText(r.cameraAngle)}`] : []),
     `動画ファイル名: ${r.videoFileName || '(不明)'}`
   ];
   if(opts.stopAtVideoFileName) return lines;
-  lines.push(`撮影fps / 再生fps: ${(+r.fps).toFixed(2)} / ${(+r.playbackFps).toFixed(2)}`, `基準距離 / 台高さ: ${r.lineDist}m / ${r.blockHeight}m`);
+  lines.push(`撮影fps / 再生fps: ${(+r.fps).toFixed(2)} / ${(+r.playbackFps).toFixed(2)}`, `基準距離 / 台高さ: ${r.cameraMode==='oblique' ? '-' : r.lineDist+'m'} / ${r.blockHeight}m`);
+  if(r.cameraMode==='oblique') lines.push(`四角形の距離 / 幅: ${r.quadL}m / ${r.quadW}m`, `台先端の高さ(検算): ${r.edgeHeightCheck.toFixed(2)} m`);
   return lines;
 }
 function resultCopyLines(r, opts){
@@ -7700,7 +7952,8 @@ function renderSimpleResult(){
     videoFileName: state.videoFileName, blockHeight: blockHeightM(), lineDist: lineDistMStr(),
     ptDeparture: {com: state.markerPt, edge: state.edgePt}, ptFinger: {com: state.fingerHipPt}
   });
-  const warn = [];
+  const oblique = r.cameraMode==='oblique'; // v143
+  const warn = oblique ? [...r.quadWarn] : [];
   if(r.T==null) warn.push('重心の着水を計算できませんでした(重心・台先端の位置を確認してください)');
   else if(r.T<=r.tFinger) warn.push('計算上、指先着水より先に重心が着水しています(指先着水フレームと重心の位置を確認してください)');
   // 色分けの基準はフル分析と同じ(高さは、指先着水時の重心ベクトル角と重心入水角度の両方で決める)
@@ -7735,13 +7988,17 @@ function renderSimpleResult(){
     ${row('離台時の落下速度', 'fallSpeed', fmtSignedSpeed(r.v0))}
     ${row('台先端〜重心着水の飛距離', 'totalDist', r.totalDist!=null ? r.totalDist.toFixed(2)+' m' : '-')}
     ${row('指先着水時の重心ベクトル角', 'fingerVectorAngle', colorizeMetric('fingerVectorAngle', r.comAngleFinger, fmtAnglePlain(r.comAngleFinger)))}
-    <div style="text-align:center;margin:14px 0;"><button class="btn" id="simpleUpgradeBtn" onclick="upgradeSimpleToFull()">詳しく分析する ▶</button></div>
+    ${oblique ? `<div class="row"><span>撮影方向</span><b>斜め 真横から${obliqueAngleText(r.cameraAngle)}</b></div>
+    <div class="row"><span>四角形の距離 / 幅</span><b>${r.quadL}m / ${r.quadW}m</b></div>
+    <div class="row"><span>台先端の高さ(検算) / 入力</span><b>${r.edgeHeightCheck.toFixed(2)}m / ${r.blockHeight}m</b></div>
+    <p style="font-size:12px;color:var(--sub);line-height:1.6;">真横から撮った記録と比べるときは、撮影方向の違いによる誤差を含みます。フル分析は、真横から撮った動画だけに対応しています。</p>`
+    : `<div style="text-align:center;margin:14px 0;"><button class="btn" id="simpleUpgradeBtn" onclick="upgradeSimpleToFull()">詳しく分析する ▶</button></div>`}
     <div class="row" style="align-items:center;">
       <span>動画ファイル名</span>
       <input type="text" id="resultVideoFileNameInput" value="${escapeHtmlText(state.videoFileName)}" placeholder="(手動で入力/修正してください)" style="width:150px;">
     </div>
     <div class="row"><span>撮影fps / 再生fps</span><b>${(+r.fps).toFixed(2)} / ${(+r.playbackFps).toFixed(2)}</b></div>
-    <div class="row"><span>基準距離 / 台高さ</span><b>${r.lineDist}m / ${r.blockHeight}m</b></div>
+    ${oblique ? '' : `<div class="row"><span>基準距離 / 台高さ</span><b>${r.lineDist}m / ${r.blockHeight}m</b></div>`}
   `;
   state.lastResult = r;
   renderTrajectoryPreview(r);
