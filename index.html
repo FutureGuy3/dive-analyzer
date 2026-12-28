@@ -449,6 +449,10 @@ startGate({ appName: 'DIVE ANALYZER', require: 'admin', accountSlot: '#screen-up
         <input type="number" id="quadD1Input" min="0" max="60" step="0.01" inputmode="decimal" aria-label="対角線1">
         <input type="number" id="quadD2Input" min="0" max="60" step="0.01" inputmode="decimal" aria-label="対角線2">
       </div>
+      <div class="fieldRow" style="gap:8px;">
+        <input type="checkbox" id="quadCropInput" style="width:18px;height:18px;">
+        <label for="quadCropInput">切り抜き・拡大した動画</label>
+      </div>
       <div id="quadCheck" role="status" style="font-size:12px;color:var(--sub);line-height:1.6;"></div>
     </div>
     <!-- v106: ブロック期詳細分析(①始動前フレーム)のフレーム探索開始位置。以前は動画の
@@ -923,7 +927,7 @@ function oneMArrowStr(){
 // (DIVE EXPLORER側で「新しい方の説明文を優先する」判定に使う想定だったが、この値が
 // 当てにならないと判定自体が機能しない)。ここに一箇所だけ定義し、バージョンを
 // 上げるたびにここだけ更新すればよいようにする。
-const APP_VERSION = 'v147';
+const APP_VERSION = 'v148';
 { // v140c: 版名の表示(動画読込画面の下端)と、PCでタイトルにマウスを乗せたときの表示
   const el = document.getElementById('appVersionLabel'); if(el) el.textContent = 'DIVE ANALYZER ' + APP_VERSION;
   const t = document.querySelector('#topbar .title'); if(t) t.title = 'DIVE ANALYZER ' + APP_VERSION;
@@ -972,7 +976,7 @@ const QUAD_INPUTS = { L:'quadLInput', W:'quadWInput', Y:'quadYInput', D1:'quadD1
 const QUAD_POINT_NAMES = ['壁×奥', '壁×手前', '先×奥', '先×手前', '台先端'];
 function quadDims(){
   const n = (k)=>{ const v = parseFloat(document.getElementById(QUAD_INPUTS[k]).value); return v>0 || (k==='Y' && v===0) ? v : null; };
-  return { L:n('L'), W:n('W'), Y:n('Y'), D1:n('D1'), D2:n('D2') };
+  return { L:n('L'), W:n('W'), Y:n('Y'), D1:n('D1'), D2:n('D2'), crop:document.getElementById('quadCropInput').checked };
 }
 // 測った対角線が、長方形の対角線と2cmを超えて違うときの注意
 function quadDiagonalWarning(q){
@@ -989,6 +993,7 @@ Object.values(QUAD_INPUTS).forEach(id=>document.getElementById(id).addEventListe
 function applyQuadFormDefaults(){
   const saved = (loadSavedSettings() || {}).quadDims || { L:4, W:2.5 };
   Object.keys(QUAD_INPUTS).forEach(k=>{ document.getElementById(QUAD_INPUTS[k]).value = saved[k]!=null ? saved[k] : ''; });
+  document.getElementById('quadCropInput').checked = !!saved.crop;
   updateQuadCheck();
 }
 // 新しい動画を読み込んだとき。前回の4点と台先端を引き継ぐ(カメラが動いていなければ、そのまま使える)
@@ -1009,10 +1014,16 @@ let quadActive = null; // 指定する点の番号(4=台先端)。null は、す
 function quadPoint(i){ return i===4 ? state.edgeRawPt : state.quad.pts[i]; }
 function nextQuadPoint(){ const i = [0,1,2,3,4].find(k=>!quadPoint(k)); return i==null ? null : i; }
 let quadCamMemo = { key:null, cam:null };
+function quadOptions(q){ return { distance:q.L, width:q.W, lane: q.Y!=null ? q.Y : q.W/2, vw:state.vw, vh:state.vh, direction:state.direction }; }
 function quadCamera(){
   const q = state.quad;
   if(!q || !q.pts || q.pts.length!==4 || !q.pts.every(isXYPoint)) return { why:'四角形の4点を指定してください' };
-  const o = { distance:q.L, width:q.W, lane: q.Y!=null ? q.Y : q.W/2, vw:state.vw, vh:state.vh, direction:state.direction };
+  const o = quadOptions(q);
+  // v148: 切り抜いた動画は、レンズの中心が画面の中央にない。台先端の高さを使って、中心の位置も求める
+  if(q.crop){
+    if(!isXYPoint(state.edgeRawPt)) return { why:'台先端も指定してください' };
+    o.crop = { edge:state.edgeRawPt, height:blockHeightM() };
+  }
   const key = JSON.stringify([q.pts, o]);
   if(quadCamMemo.key !== key) quadCamMemo = { key, cam: Oblique.calibrate(q.pts, o) };
   return quadCamMemo.cam;
@@ -1023,18 +1034,20 @@ function obliqueCanvas(X, Z, away){ const c = quadCamera(), p = c.why ? null : c
 // 校正の確かさ。台先端の高さと位置は、校正に使っていないので検算になる
 function obliqueCheck(){
   const c = quadCamera();
-  if(c.why) return { why:c.why+(c.noCamera ? '。'+QUAD_CROP_HINT : ''), warn:[] };
+  if(c.why) return { why:c.why+(c.noCamera && !state.quad.crop ? '。'+QUAD_CROP_HINT : ''), warn:[] };
   const warn = [], e = state.edgeRawPt ? c.toMeters(state.edgeRawPt) : null, d = quadDiagonalWarning(state.quad);
   if(d) warn.push(d);
-  if(quadMisfit(c)) warn.push('4点が '+state.quad.L+'m × '+state.quad.W+'m の長方形として合いません(ずれ '+c.residual.toFixed(1)+'px)。このままでは速度や距離が正しく出ません。'+QUAD_CROP_HINT);
-  if(e && Math.abs(e.Z - blockHeightM()) > 0.05) warn.push('台先端の高さが '+e.Z.toFixed(2)+'m と計算され、入力の '+blockHeightM().toFixed(2)+'m と違います');
-  if(e && Math.abs(e.X) > 0.15) warn.push('台先端が壁から '+e.X.toFixed(2)+'m の位置と計算されました。4点か、泳者の位置を確かめてください');
+  const off = quadMisfit(c), crop = state.quad.crop;
+  if(off) warn.push('4点が '+state.quad.L+'m × '+state.quad.W+'m の長方形として合いません(ずれ '+c.residual.toFixed(1)+'px)。このままでは速度や距離が正しく出ません。'+(crop ? '点の位置と、距離・幅を確かめてください' : QUAD_CROP_HINT));
+  // 4点が合わないときの台先端の高さと位置は、点を直しても合わないことがあるので出さない。切り抜きでは、高さは計算に使うので検算にならない
+  if(e && !off && !crop && Math.abs(e.Z - blockHeightM()) > 0.05) warn.push('台先端の高さが '+e.Z.toFixed(2)+'m と計算され、入力の '+blockHeightM().toFixed(2)+'m と違います。点の位置が正しいときは、切り抜き・拡大した動画の可能性があります');
+  if(e && !off && Math.abs(e.X) > 0.15) warn.push('台先端が壁から '+e.X.toFixed(2)+'m の位置と計算されました。4点か、泳者の位置を確かめてください');
   return { cam:c, edge:e, warn };
 }
 function obliqueAngleText(a){ return Math.abs(a).toFixed(0)+'°'+(Math.abs(a) < 0.5 ? '' : a>0 ? '(進行方向の側から)' : '(スタート台の側から)'); }
 // 4点が、入力した距離・幅の長方形として合わない(1920px換算で5pxを超えるずれ)
 function quadMisfit(c){ return c.residual*1920/state.vw > 5; }
-const QUAD_CROP_HINT = '点と距離・幅が正しいときは、切り抜き・拡大・手ぶれ補正などの加工をした動画の可能性があります。加工していない元の動画を使ってください';
+const QUAD_CROP_HINT = '点と距離・幅が正しいときは、切り抜き・拡大した動画の可能性があります。「⚙ 設定」の「切り抜き・拡大した動画」をオンにしてください';
 // 四角形・泳者の下の水面・台の高さの線
 // v147: 四角形は、指定した点をそのまま結ぶ。以前は計算し直した長方形を描いていたため、4点が合わない動画では
 // 線が照準からずれて見えた。白い線は計算から描くので、合わないときは出さない。
@@ -1188,11 +1201,11 @@ function updateQuadPanel(){
   document.getElementById('quadHelp').textContent = quadActive==null ? '点は、つかんで動かせます'
     : (set ? '「'+QUAD_POINT_NAMES[quadActive]+'」をつかんで動かすか、矢印で直せます: ' : '次に置く点「'+QUAD_POINT_NAMES[quadActive]+'」: ')+QUAD_POINT_HELP[quadActive];
   document.getElementById('quadNudge').style.visibility = set ? 'visible' : 'hidden';
-  const st = document.getElementById('quadStatus'), all = state.quad.pts.every(Boolean), k = all ? obliqueCheck() : null, q = state.quad;
+  const st = document.getElementById('quadStatus'), all = state.quad.pts.every(Boolean) && (!state.quad.crop || !!state.edgeRawPt), k = all ? obliqueCheck() : null, q = state.quad;
   const size = '四角形 '+q.L+'m × '+q.W+'m';
   st.style.color = k && (k.why || k.warn.length) ? 'var(--danger)' : 'var(--sub)';
   st.textContent = !k ? size : k.why ? '⚠ '+k.why : (k.warn.length ? '⚠ '+k.warn.join(' / ')+' ' : '')
-    +size+'。真横から'+obliqueAngleText(k.cam.angle)+(k.edge ? '、台先端の高さ(検算) '+k.edge.Z.toFixed(2)+'m' : '');
+    +size+'。真横から'+obliqueAngleText(k.cam.angle)+(q.crop ? '。切り抜きした動画として計算(台の高さを計算に使用)' : k.edge && !quadMisfit(k.cam) ? '、台先端の高さ(検算) '+k.edge.Z.toFixed(2)+'m' : '');
 }
 
 const screens = ['upload','calib','departure','markpoints','tracking','fingerentry','headentry','toeentry','result','blockset','blockshin','blockext','mosaic','blockonset'];
@@ -2796,7 +2809,7 @@ function buildCalibOverlayButtons(){
 ============================================================ */
 function currentSettings(){
   const v = { direction:state.direction, blockHeight:blockHeightM(), slowMo: state.fps!==state.playbackFps || isSlowMoChecked(), fps:state.fps, playbackFps:state.playbackFps };
-  if(isOblique()){ const q = state.quad; return Object.assign(v, { L:q.L, W:q.W, Y:q.Y, D1:q.D1, D2:q.D2 }); }
+  if(isOblique()){ const q = state.quad; return Object.assign(v, { L:q.L, W:q.W, Y:q.Y, D1:q.D1, D2:q.D2, crop:!!q.crop }); }
   return Object.assign(v, { lineDist:lineDistM(), blockOffset:blockOffsetSec() });
 }
 const SETTING_FIELDS = [ // [名前, 表示, 種類, 下限, 上限, きざみ]。入力欄が無い撮影方向(真横・斜め)は変えられない
@@ -2808,6 +2821,7 @@ const SETTING_FIELDS = [ // [名前, 表示, 種類, 下限, 上限, きざみ]�
   ['Y', '手前の辺から泳者まで(m)', 'number', 0, 30, 0.01, '中央'],
   ['D1', '対角線1の実測(m)', 'number', 0, 60, 0.01, '任意'],
   ['D2', '対角線2の実測(m)', 'number', 0, 60, 0.01, '任意'],
+  ['crop', '切り抜き・拡大した動画', 'checkbox'],
   ['slowMo', 'スローモーション動画', 'checkbox'],
   ['fps', '撮影フレームレート(fps)', 'fps', 'fpsInput'],
   ['playbackFps', '動画の再生フレームレート(fps)', 'fps', 'playbackFpsInput'],
@@ -2920,13 +2934,14 @@ function applySettings(now, v){
   }
   if(reframed || changed('fps')) onsetResetData();
   if(isOblique()){
-    const dims = { L:v.L, W:v.W, Y:v.Y, D1:v.D1, D2:v.D2 };
+    const dims = { L:v.L, W:v.W, Y:v.Y, D1:v.D1, D2:v.D2, crop:v.crop };
     [state.quad, calibReturnBackup && calibReturnBackup.quad].forEach(q=>{
       if(!q) return;
       Object.assign(q, dims);
       if(changed('direction')) flipQuadIfNeeded(q);
     });
     Object.keys(QUAD_INPUTS).forEach(k=>put(QUAD_INPUTS[k], v[k]));
+    document.getElementById('quadCropInput').checked = v.crop;
     updateQuadCheck();
   } else if(changed('direction') && state.boxA && state.boxB && screens[screenIdx]==='tracking') positionTrackingBoxDefault();
   // 読み込んだhtmlの値は、次回以降の既定値にしない(動画の読み込み時と同じ)
@@ -2950,12 +2965,10 @@ function applySettings(now, v){
   };
   if(reframed) seekToFrame(state.currentFrame, go); else go();
 }
-// スタート方向が逆になると「壁」と「先」の意味が入れ替わる。入れ替えて長方形として合うときだけ、点の名前を入れ替える
+// スタート方向が逆になると「壁」と「先」の意味が入れ替わる。並びが逆のときだけ、点の名前を入れ替える
 function flipQuadIfNeeded(q){
   if(!q.pts.every(isXYPoint)) return;
-  const o = { distance:q.L, width:q.W, lane: q.Y!=null ? q.Y : q.W/2, vw:state.vw, vh:state.vh, direction:state.direction };
-  const swapped = [q.pts[2], q.pts[3], q.pts[0], q.pts[1]];
-  if(Oblique.calibrate(q.pts, o).why && !Oblique.calibrate(swapped, o).why) q.pts = swapped;
+  if(Oblique.calibrate(q.pts, quadOptions(q)).order) q.pts = [q.pts[2], q.pts[3], q.pts[0], q.pts[1]];
 }
 
 /* ============================================================
@@ -8205,7 +8218,7 @@ function computeSimpleResult(){
   }
   if(ob){
     const q = state.quad, k = obliqueCheck();
-    Object.assign(r, { cameraMode:'oblique', cameraAngle:k.cam.angle, quadL:q.L, quadW:q.W, edgeHeightCheck:ob.edge.Z, quadWarn:k.warn });
+    Object.assign(r, { cameraMode:'oblique', cameraAngle:k.cam.angle, quadL:q.L, quadW:q.W, edgeHeightCheck:ob.edge.Z, quadWarn:k.warn, ...(q.crop ? { quadCrop:true } : {}) });
   }
   return r;
 }
@@ -8255,12 +8268,12 @@ function buildSimpleCopyLines(r, opts){
     `重心入水角度: ${r.angleEntry!=null ? fmtAnglePlain(r.angleEntry) : '-'}`,
     `台先端〜重心着水の飛距離: ${r.totalDist!=null ? r.totalDist.toFixed(2)+' m' : '-'}`,
     `分析モード: 簡易`,
-    ...(r.cameraMode==='oblique' ? [`撮影方向: 斜め(四角形で校正)`, `真横からの角度: ${obliqueAngleText(r.cameraAngle)}`] : []),
+    ...(r.cameraMode==='oblique' ? [`撮影方向: 斜め(四角形で校正)`, `真横からの角度: ${obliqueAngleText(r.cameraAngle)}`, ...(r.quadCrop ? [`切り抜き動画として校正: はい`] : [])] : []),
     `動画ファイル名: ${r.videoFileName || '(不明)'}`
   ];
   if(opts.stopAtVideoFileName) return lines;
   lines.push(`撮影fps / 再生fps: ${(+r.fps).toFixed(2)} / ${(+r.playbackFps).toFixed(2)}`, `基準距離 / 台高さ: ${r.cameraMode==='oblique' ? '-' : r.lineDist+'m'} / ${r.blockHeight}m`);
-  if(r.cameraMode==='oblique') lines.push(`四角形の距離 / 幅: ${r.quadL}m / ${r.quadW}m`, `台先端の高さ(検算): ${r.edgeHeightCheck.toFixed(2)} m`);
+  if(r.cameraMode==='oblique') lines.push(`四角形の距離 / 幅: ${r.quadL}m / ${r.quadW}m`, r.quadCrop ? `切り抜き動画として校正: はい` : `台先端の高さ(検算): ${r.edgeHeightCheck.toFixed(2)} m`);
   return lines;
 }
 function resultCopyLines(r, opts){
@@ -8319,7 +8332,7 @@ function renderSimpleResult(){
     ${row('指先着水時の重心ベクトル角', 'fingerVectorAngle', colorizeMetric('fingerVectorAngle', r.comAngleFinger, fmtAnglePlain(r.comAngleFinger)))}
     ${oblique ? `<div class="row"><span>撮影方向</span><b>斜め 真横から${obliqueAngleText(r.cameraAngle)}</b></div>
     <div class="row"><span>四角形の距離 / 幅</span><b>${r.quadL}m / ${r.quadW}m</b></div>
-    <div class="row"><span>台先端の高さ(検算) / 入力</span><b>${r.edgeHeightCheck.toFixed(2)}m / ${r.blockHeight}m</b></div>
+    ${r.quadCrop ? '<div class="row"><span>切り抜き動画として校正</span><b>はい</b></div>' : `<div class="row"><span>台先端の高さ(検算) / 入力</span><b>${r.edgeHeightCheck.toFixed(2)}m / ${r.blockHeight}m</b></div>`}
     <p style="font-size:12px;color:var(--sub);line-height:1.6;">真横から撮った記録と比べるときは、撮影方向の違いによる誤差を含みます。フル分析は、真横から撮った動画だけに対応しています。</p>`
     : `<div style="text-align:center;margin:14px 0;"><button class="btn" id="simpleUpgradeBtn" onclick="upgradeSimpleToFull()">詳しく分析する ▶</button></div>`}
     <div class="row" style="align-items:center;">
