@@ -927,7 +927,7 @@ function oneMArrowStr(){
 // (DIVE EXPLORER側で「新しい方の説明文を優先する」判定に使う想定だったが、この値が
 // 当てにならないと判定自体が機能しない)。ここに一箇所だけ定義し、バージョンを
 // 上げるたびにここだけ更新すればよいようにする。
-const APP_VERSION = 'v148';
+const APP_VERSION = 'v149';
 { // v140c: 版名の表示(動画読込画面の下端)と、PCでタイトルにマウスを乗せたときの表示
   const el = document.getElementById('appVersionLabel'); if(el) el.textContent = 'DIVE ANALYZER ' + APP_VERSION;
   const t = document.querySelector('#topbar .title'); if(t) t.title = 'DIVE ANALYZER ' + APP_VERSION;
@@ -2323,6 +2323,16 @@ const CUSTOM_ZOOM_SCREENS = new Set(['calib','mosaic','departure','markpoints','
 const ZOOM_MIN = 1, ZOOM_MAX = 6;
 let zoomState = { scale: 1, tx: 0, ty: 0 };
 let pinchMoved = true; // v142
+let pinchStartedAt = 0; // v149
+function penIsDown(){ return !!((touchGesture && touchGesture.pen) || (quadDrag && quadDrag.type==='pen')); }
+// Pencil を当てたときに、置いた手のひらが動いて拡大していたら、元に戻して拡大をやめる
+function stopPinchForPen(){
+  if(pinchStartDist==null) return;
+  if(pinchMoved && performance.now()-pinchStartedAt < 1500){
+    zoomState = { scale:pinchStartScale, tx:pinchStartTx, ty:pinchStartTy }; applyZoomTransform();
+  }
+  pinchStartDist = null;
+}
 let pinchStartDist = null, pinchStartScale = 1, pinchStartMid = null, pinchStartTx = 0, pinchStartTy = 0;
 
 // v95: 現在同時に画面に触れている指の数(document全体で追跡)。markpoints画面のタップ確定を
@@ -2413,7 +2423,13 @@ function setupViewportPinchZoom(){
     if(e.touches.length===2){
       e.preventDefault();
       pinchMoved = !IS_IPAD;
-      if(IS_IPAD && (touchGesture || quadDrag || [...e.touches].some(t=>t.touchType==='stylus' || Math.max(t.radiusX||0, t.radiusY||0)*2 > PALM_SIZE_PX))){ pinchStartDist = null; return; }
+      // v149: Pencil を当てている間だけ拡大しない。指の太さや、1本目の指が少しずれたことでは拡大を止めない
+      if(IS_IPAD){
+        const stylus = [...e.touches].some(t=>t.touchType==='stylus');
+        if(!stylus && penIsDown() && 'touchType' in e.touches[0]) touchCancel(); // Pencil を離した知らせが届かなかったとき
+        if(stylus || penIsDown()){ pinchStartDist = null; return; }
+      }
+      pinchStartedAt = performance.now();
       pinchStartDist = touchDist(e.touches[0], e.touches[1]);
       pinchStartScale = zoomState.scale;
       pinchStartMid = touchMid(e.touches[0], e.touches[1]);
@@ -2428,8 +2444,13 @@ function setupViewportPinchZoom(){
       e.preventDefault();
       const dist = touchDist(e.touches[0], e.touches[1]);
       const mid = touchMid(e.touches[0], e.touches[1]);
-      if(touchGesture) return;
-      if(!pinchMoved && Math.abs(dist-pinchStartDist) < 10 && Math.hypot(mid.x-pinchStartMid.x, mid.y-pinchStartMid.y) < 10) return;
+      if(IS_IPAD && penIsDown()) return;
+      if(!pinchMoved){
+        const spread = Math.abs(dist-pinchStartDist);
+        // 点の指定の途中なら、2本の指の間がはっきり変わったときだけ拡大に切り替え、指定はやめる
+        if(touchGesture ? spread < 24 : spread < 10 && Math.hypot(mid.x-pinchStartMid.x, mid.y-pinchStartMid.y) < 10) return;
+        touchCancel();
+      }
       pinchMoved = true;
       let newScale = pinchStartScale * (dist / pinchStartDist);
       newScale = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, newScale));
@@ -4583,6 +4604,7 @@ function canvasPos(e){
 }
 function onPointerDown(e){
   lastPointerType = e.pointerType;
+  if(IS_IPAD && e.pointerType==='pen') stopPinchForPen(); // v149
   if(screens[screenIdx]==='mosaic'){ if(!(e.pointerType==='mouse' && e.button!==0)) mosaicPointerDown(e); return; }
   // v131c: マウスの右・中ボタンは拡大画像の移動(setupViewportMouseZoom)用なので、座標の指定には使わない。
   if(e.pointerType==='mouse' && e.button!==0) return;
@@ -4791,8 +4813,8 @@ function touchDown(e){
     if(g.pen) return;
     // 先に触れて止まっているのは手のひらとみなし、後から触れた方で指定する。動かしている途中なら続ける。
     // ほぼ同時の2本指は拡大なので、指定をやめる。
-    if(!pen && g.moved) return;
     const held = performance.now() - g.t0 > HELD_MS;
+    if(!pen && held && g.moved) return;
     touchCancel();
     if(!pen && !held) return;
   }

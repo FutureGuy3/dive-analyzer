@@ -75,6 +75,20 @@ const near = (a, b, what, tol = 1.5) => assert(a && Math.hypot(a[0] - b[0], a[1]
       // 2本指は拡大だけ。点は付かない
       await reset(); await touch('touchStart', [[...tip, 1], [tip[0] + 80, tip[1], 2]]); await touch('touchMove', [[tip[0] - 40, tip[1], 1], [tip[0] + 120, tip[1], 2]]); await touch('touchEnd', []); await wait(100);
       assert.equal(await point('state.markerPt'), null); assert(await js('zoomState.scale') > 1.5);
+      // 太い親指、ずれて触れた指、ゆっくり置いた指でも拡大でき、点は付かない。Pencil を使った後も同じ
+      const pinch = async (what, r, slide, gap) => {
+        await js("resetZoomState();state.markerPt=null"); const a = [tip[0] + slide, tip[1], 1, r];
+        await touch('touchStart', [[...tip, 1, r]]); if (slide) await touch('touchMove', [a]); await wait(gap);
+        await touch('touchStart', [a, [tip[0] + 90, tip[1], 2, r]]); for (const d of [15, 40, 70]) await touch('touchMove', [a, [tip[0] + 90 + d, tip[1], 2, r]]);
+        await touch('touchEnd', [a]); await touch('touchEnd', []); await wait(60);
+        assert(await js('zoomState.scale') > 1.3, `${n} ${what}: 拡大できない`); assert.equal(await point('state.markerPt'), null, `${n} ${what}: 点が付いた`);
+      };
+      const pinches = async (who) => { for (const [what, ...v] of [['ふつうの指', 10, 0, 0], ['太い指', 50, 0, 0], ['ずれて触れた指', 10, 8, 0], ['ゆっくり置いた指', 10, 0, 400]]) { try { await pinch(`${who} ${what}`, ...v); } catch (e) { if (!process.env.ALL) throw e; console.log('NG  ', e.message); } } };
+      await pinches('指だけ'); await reset(); await pen('Pressed', ...tip); await pen('Released', ...tip); await reset(); await pinches('Pencilの後');
+      // Pencil を当てている間は、手のひらが動いても拡大しない。直前の手のひらによる拡大は元に戻す
+      await reset(); await touch('touchStart', [[...palm, 1], [palm[0] + 60, palm[1], 2]]); await touch('touchMove', [[...palm, 1], [palm[0] + 100, palm[1], 2]]); assert(await js('zoomState.scale') > 1.1);
+      await pen('Pressed', ...tip); await touch('touchMove', [[...palm, 1], [palm[0] + 140, palm[1], 2]]); assert.equal(await js('zoomState.scale'), 1, '手のひらで拡大した'); await pen('Released', ...tip); await touch('touchEnd', []); near(await point('state.markerPt'), tip, `${n} 手のひらが動いた`);
+      await js('penUsedAt=-Infinity'); await reset(); await touch('touchStart', [[...tip, 1], [tip[0] + 80, tip[1], 2]]); await touch('touchMove', [[tip[0] - 40, tip[1], 1], [tip[0] + 120, tip[1], 2]]); await touch('touchEnd', []); await wait(100);
       // 拡大したままでも、触れた所に付く
       await touch('touchStart', [tip]); await touch('touchEnd', []); near(await point('state.markerPt'), tip, `${n} 拡大中`);
       // Pencil: 手のひらが先でも後でも、ペン先に付く。その後は指では付かず、解除すれば付く
